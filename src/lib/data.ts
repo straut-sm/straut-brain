@@ -176,6 +176,31 @@ export async function loadTrends(clientId: string, role: Role): Promise<TrendIte
   return mapTrends(data ?? []);
 }
 
+/**
+ * Aprovação de tendências (painel principal): semanas com algum item ainda não liberado, de todas as
+ * clientes ativas. Vem a semana inteira, para dar contexto ao que já tinha sido liberado antes.
+ */
+export async function loadPendingTrends(): Promise<TrendItem[]> {
+  const { data: pend, error } = await db().from("trend_items").select("client_id, week_of, clients!inner(active)")
+    .is("deleted_at", null).is("published_at", null).eq("clients.active", true);
+  if (error) throw error;
+  if (!pend?.length) return [];
+  const keys = new Set(pend.map((r) => `${r.client_id}|${r.week_of}`));
+  const { data, error: e2 } = await db().from("trend_items").select(TREND_COLS).is("deleted_at", null)
+    .in("client_id", [...new Set(pend.map((r) => r.client_id))]).in("week_of", [...new Set(pend.map((r) => r.week_of))])
+    .order("week_of").order("position");
+  if (e2) throw e2;
+  return mapTrends((data ?? []).filter((r) => keys.has(`${r.client_id}|${r.week_of}`)));
+}
+
+/** Quantas semanas (cliente + semana) esperam aprovação. Para o aviso do painel principal. */
+export async function countPendingTrendWeeks(): Promise<number> {
+  const { data, error } = await db().from("trend_items").select("client_id, week_of, clients!inner(active)")
+    .is("deleted_at", null).is("published_at", null).eq("clients.active", true);
+  if (error) throw error;
+  return new Set((data ?? []).map((r) => `${r.client_id}|${r.week_of}`)).size;
+}
+
 /** Aviso do botão Tendências (novidade para a cliente; itens a revisar para a Straut). */
 export async function loadTrendsInfo(clientId: string, role: Role): Promise<TrendsInfo> {
   const [{ data: pub }, { count }, { data: c }] = await Promise.all([

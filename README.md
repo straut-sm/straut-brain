@@ -95,7 +95,9 @@ cargas manuais. Na página principal, o resumo do mês fica dentro do cartão de
 ## Aba Tendências
 
 Página `/c/[slug]/tendencias` (Straut: edita, libera, "Virar roteiro") e `/p/[slug]/tendencias` (cliente: só lê o
-que foi liberado). Tabela `trend_items`: uma linha por item, `kind` = `mercado` | `referencia` | `stories`,
+que foi liberado). A página `/tendencias` (botão Tendências no topo do painel, com o número de semanas
+pendentes) junta numa lista só as semanas ainda não liberadas de todas as clientes ativas, para revisar e liberar
+sem abrir a página de cada uma (`src/components/TrendsApproval.tsx`, `loadPendingTrends` em `src/lib/data.ts`). Tabela `trend_items`: uma linha por item, `kind` = `mercado` | `referencia` | `stories`,
 agrupados por `week_of` (segunda-feira). O antigo `gravar` saiu em 27/11/2026 (repetia as referências): cada
 referência tem "Virar roteiro" (`src/lib/trends.ts`), que cria o roteiro com o texto, o "como adaptar" e o link. A semana só aparece para a cliente com `published_at` preenchido (botão
 "Liberar para a cliente"). `clients.trends_seen_at` controla o aviso "nova" no botão da cliente. A Social Media

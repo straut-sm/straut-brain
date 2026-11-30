@@ -26,7 +26,7 @@ function mondayOf(ymd: string) {
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return addDays(ymd, -((wd + 6) % 7));
 }
-const weekLabel = (w: string) => `${Number(w.slice(8))} de ${MONTHS[Number(w.slice(5, 7)) - 1].toLowerCase()}`;
+export const weekLabel = (w: string) => `${Number(w.slice(8))} de ${MONTHS[Number(w.slice(5, 7)) - 1].toLowerCase()}`;
 const KIND_LABEL: Record<TrendKind, string> = {
   mercado: "Tendência do mês", referencia: "Referência", gravar: "Ideia para gravar", stories: "Stories",
 };
@@ -198,7 +198,7 @@ export default function TrendsView({ slug, mode, initialItems }: { slug: string;
 
 // ---------------------------------------------------------------------------
 
-function Week({ items, canEdit, onEdit, onAdd, onPublish, onOpenStories, onToScript }: {
+export function Week({ items, canEdit, onEdit, onAdd, onPublish, onOpenStories, onToScript }: {
   week?: string; items: TrendItem[]; canEdit: boolean;
   onEdit: (i: TrendItem) => void; onAdd: (k: TrendKind) => void; onPublish: (on: boolean) => void;
   onOpenStories: () => void; onToScript: (i: TrendItem) => void;
@@ -385,7 +385,7 @@ function storiesText(clientName: string, week: string, items: TrendItem[]) {
   return lines.join("\n").trim();
 }
 
-function StoriesModal({ clientName, week, items, canEdit, onClose, onEdit, onAdd }: {
+export function StoriesModal({ clientName, week, items, canEdit, onClose, onEdit, onAdd }: {
   clientName: string; week: string; items: TrendItem[]; canEdit: boolean;
   onClose: () => void; onEdit: (i: TrendItem) => void; onAdd: () => void;
 }) {
@@ -432,7 +432,7 @@ function StoriesModal({ clientName, week, items, canEdit, onClose, onEdit, onAdd
   );
 }
 
-function Editor({ kind, item, onClose, onSave, onDelete }: {
+export function Editor({ kind, item, onClose, onSave, onDelete }: {
   kind: TrendKind; item?: TrendItem; onClose: () => void; onSave: (i: TrendInput) => void; onDelete?: () => void;
 }) {
   const [v, setV] = useState({

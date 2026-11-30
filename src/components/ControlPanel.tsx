@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowUpRight, Bell, Check, ImageOff, Link2, Loader2, LogOut, MessageCircle, Pencil, Plus, Settings2, Trash2,
+  ArrowUpRight, Bell, Check, ImageOff, Link2, Loader2, LogOut, MessageCircle, Pencil, Plus, Settings2, Sparkles, Trash2,
 } from "lucide-react";
 import TrashDrawer from "@/components/TrashDrawer";
 import { signOut } from "@/app/actions";
@@ -22,7 +22,8 @@ import { Logo, SectionTitle } from "@/components/ui";
 
 type Kind = "todos" | "posts" | "roteiros";
 
-export default function ControlPage() {
+/** trendWeeks: semanas de tendências (cliente + semana) esperando aprovação. */
+export default function ControlPage({ trendWeeks = 0 }: { trendWeeks?: number }) {
   const store = useStore();
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
@@ -113,6 +114,15 @@ export default function ControlPage() {
             {store.busy && <Loader2 size={15} className="animate-spin text-muted" aria-label="Salvando" />}
           </div>
           <div className="flex items-center gap-1">
+            <Link
+              href="/tendencias"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-muted hover:bg-cream hover:text-ink"
+            >
+              <Sparkles size={13} /> Tendências
+              {trendWeeks > 0 && (
+                <span className="min-w-[18px] rounded-full bg-[#b9583a] px-1.5 py-px text-center text-[10px] font-semibold leading-4 text-paper">{trendWeeks}</span>
+              )}
+            </Link>
             <button
               onClick={() => setTrashOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-muted hover:bg-cream hover:text-ink"
@@ -145,6 +155,27 @@ export default function ControlPage() {
             <Stat n={toPublish} label="prontos para postar" />
           </div>
         </div>
+
+        {trendWeeks > 0 && (
+          <Link
+            href="/tendencias"
+            className="mb-6 flex items-center gap-3 rounded-2xl border px-4 py-3 transition hover:-translate-y-px"
+            style={{ borderColor: "#e9cfc2", background: "#fbf3ee" }}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-paper" style={{ background: "#b9583a" }}>
+              <Sparkles size={17} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">Tendências para aprovar</span>
+              <span className="block text-xs text-muted">
+                {trendWeeks} {trendWeeks === 1 ? "semana espera" : "semanas esperam"} sua revisão antes de ir para as clientes
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium" style={{ background: "#f4ece6", color: "#9a4429" }}>
+              Revisar <ArrowUpRight size={12} />
+            </span>
+          </Link>
+        )}
 
         {/* Clientes */}
         <section className="mb-8">
