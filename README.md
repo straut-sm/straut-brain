@@ -12,6 +12,7 @@ Sistema interno da Straut Marketing para controlar conteúdos, aprovações e cl
 | `/p/[cliente]` | Cliente | Link compartilhado com a senha da página, sem conta |
 | `/c/[cliente]/producao/[id]` | Straut | Dia de produção: roteiros para gravar, em lista (ordem, gravado, escondido) |
 | `/p/[cliente]/producao/[id]` | Cliente | O mesmo dia de produção, só para ver |
+| `/g/[código]` | Quem grava (sem login) | Link de gravação do dia de produção: marca, reordena e edita título e roteiro |
 | `/api/bots/...` | Bots (OpenBot) | API dos bots, com a chave `BOTS_API_KEY` (veja abaixo) |
 
 Produção: `painel.strautmarketing.com` (Vercel).
@@ -72,6 +73,13 @@ Evento no calendário (tabela `events`, `kind = producao`). Não é post: não c
 A página lista os roteiros da cliente ainda não gravados em outro dia de produção. A ordem e as marcações
 (`production_items.state`: `pendente`, `gravado`, `oculto`) são só visuais: não mudam a data nem o status do bloco.
 Apagar o evento manda para a Lixeira. Código em `src/components/ProductionView.tsx`.
+
+**Link de gravação** (`/g/[código]`, sem login): a Straut cria no próprio dia de produção ("Criar link"), e o
+código aleatório fica em `events.share_token`; "Desativar" apaga o código e o link para de funcionar. Quem tem o
+link vê só o que a gravação precisa (sem legenda, comentários, mídias, métricas nem observações internas) e pode
+marcar gravado/escondido, reordenar e editar título e roteiro. Cada edição entra no histórico do bloco com o nome
+"Link de gravação" e a versão anterior (ações `shared*` em `src/app/actions.ts`, `loadSharedProduction` em
+`src/lib/data.ts`).
 
 ## Métricas do Instagram
 

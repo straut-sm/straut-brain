@@ -1,7 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AccessError, clientCookieName, makeClientToken, requireAdmin, requireClientAccess } from "@/lib/auth";
@@ -607,7 +607,13 @@ async function checkEventBlocks(ev: any, ids: string[]) {
 export async function setProductionOrder(eventId: string, ids: string[]): Promise<Result> {
   return run(async () => {
     await requireAdmin();
-    const ev = await getEvent(eventId);
+    await saveOrder(await getEvent(eventId), ids);
+    return null;
+  });
+}
+
+async function saveOrder(ev: any, ids: string[]) {
+    const eventId = ev.id as string;
     if (ids.length > 500) throw new AccessError("Lista grande demais.");
     await checkEventBlocks(ev, ids);
     const { data: current } = await db().from("production_items").select("block_id, state").eq("event_id", eventId).in("block_id", ids);
@@ -617,8 +623,6 @@ export async function setProductionOrder(eventId: string, ids: string[]): Promis
     }));
     const { error } = await db().from("production_items").upsert(rows, { onConflict: "event_id,block_id" });
     if (error) throw error;
-    return null;
-  });
 }
 
 const PROD_STATES: ProductionState[] = ["pendente", "gravado", "oculto"];
@@ -627,8 +631,14 @@ const PROD_STATES: ProductionState[] = ["pendente", "gravado", "oculto"];
 export async function setProductionState(eventId: string, blockId: string, state: ProductionState): Promise<Result> {
   return run(async () => {
     await requireAdmin();
+    await saveState(await getEvent(eventId), blockId, state);
+    return null;
+  });
+}
+
+async function saveState(ev: any, blockId: string, state: ProductionState) {
+    const eventId = ev.id as string;
     if (!PROD_STATES.includes(state)) throw new AccessError("Marcação inválida.");
-    const ev = await getEvent(eventId);
     await checkEventBlocks(ev, [blockId]);
     const { data: cur } = await db().from("production_items").select("position").eq("event_id", eventId).eq("block_id", blockId).maybeSingle();
     let position = cur?.position as number | undefined;
@@ -641,6 +651,81 @@ export async function setProductionState(eventId: string, blockId: string, state
       { event_id: eventId, block_id: blockId, position, state, updated_at: new Date().toISOString() },
       { onConflict: "event_id,block_id" },
     );
+    if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Link de gravação: o dia de produção aberto sem login por quem tem o link
+// (a social media que grava). Ela marca, reordena e edita título e roteiro.
+// ---------------------------------------------------------------------------
+
+const SHARE_TOKEN = /^[A-Za-z0-9_-]{20,64}$/;
+/** Nome que aparece no histórico do bloco quando a edição vem do link. */
+const SHARE_AUTHOR = "Link de gravação";
+
+/** Liga (devolve o código, criando se preciso) ou desliga (null) o link de gravação do dia. */
+export async function setProductionLink(eventId: string, on: boolean): Promise<Result<string | null>> {
+  return run(async () => {
+    await requireAdmin();
+    await getEvent(eventId);
+    if (!on) {
+      const { error } = await db().from("events").update({ share_token: null }).eq("id", eventId);
+      if (error) throw error;
+      return null;
+    }
+    const { data } = await db().from("events").select("share_token").eq("id", eventId).single();
+    if (data?.share_token) return data.share_token as string;
+    const token = randomBytes(18).toString("base64url");
+    const { error } = await db().from("events").update({ share_token: token }).eq("id", eventId);
+    if (error) throw error;
+    return token;
+  });
+}
+
+/** Dia de produção pelo código do link (cliente ativa, evento não apagado). */
+async function eventByToken(token: string) {
+  if (!SHARE_TOKEN.test(token)) throw new AccessError("Link inválido.");
+  const { data } = await db().from("events").select("id, client_id, clients!inner(active)").eq("share_token", token)
+    .is("deleted_at", null).eq("clients.active", true).maybeSingle();
+  if (!data) throw new AccessError("Este link de gravação foi desativado. Peça um novo à Straut.");
+  return data as any;
+}
+
+export async function sharedProductionState(token: string, blockId: string, state: ProductionState): Promise<Result> {
+  return run(async () => {
+    await saveState(await eventByToken(token), blockId, state);
+    return null;
+  });
+}
+
+export async function sharedProductionOrder(token: string, ids: string[]): Promise<Result> {
+  return run(async () => {
+    await saveOrder(await eventByToken(token), ids);
+    return null;
+  });
+}
+
+/** Título e roteiro de um bloco da lista. Fica no histórico, com a versão anterior. */
+export async function sharedUpdateScript(token: string, blockId: string, patch: { title?: string; script?: string }): Promise<Result> {
+  return run(async () => {
+    const ev = await eventByToken(token);
+    if (!UUID.test(blockId)) throw new AccessError("Conteúdo inválido.");
+    const b = await getBlock(blockId);
+    if (b.client_id !== ev.client_id) throw new AccessError("Conteúdo não encontrado.");
+    if (b.format !== "roteiro") {
+      const { data: it } = await db().from("production_items").select("block_id").eq("event_id", ev.id).eq("block_id", blockId).maybeSingle();
+      if (!it) throw new AccessError("Este conteúdo não faz parte deste dia de produção.");
+    }
+    const clean: Record<string, string> = {};
+    if (patch.title !== undefined && patch.title.trim() && patch.title.trim().slice(0, 200) !== b.title) clean.title = patch.title.trim().slice(0, 200);
+    if (patch.script !== undefined && patch.script.slice(0, 20000) !== b.script) clean.script = patch.script.slice(0, 20000);
+    const changed = Object.keys(clean);
+    if (!changed.length) return null;
+    await update("blocks", blockId, clean);
+    const { error } = await db().from("block_history").insert({
+      block_id: blockId, author: "Straut", bot: SHARE_AUTHOR, before: snap(b),
+      action: `Editou ${changed.map((k) => FIELD_NAMES[k]).join(", ")} pelo link de gravação`,
+    });
     if (error) throw error;
     return null;
   });

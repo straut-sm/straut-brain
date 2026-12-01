@@ -256,6 +256,43 @@ export async function loadClient(clientId: string, role: Role) {
   return { clients: c, blocks: b, events: mapEvents(events ?? []), metrics: m, trends: [t], loadedAt: Date.now() };
 }
 
+/**
+ * Link de gravação (sem login): só o que a gravação precisa. A cliente, o dia e os roteiros, sem legenda,
+ * comentários, histórico, mídias, métricas nem observações internas da cliente.
+ */
+export async function loadSharedProduction(token: string) {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const { data: ev } = await db().from("events").select(`${EVENT_COLS}, clients!inner(active, slug)`).eq("share_token", token)
+    .is("deleted_at", null).eq("clients.active", true).maybeSingle();
+  if (!ev) return null;
+  const prod = await loadProduction(ev.id, ev.client_id);
+  if (!prod) return null;
+  const marked = prod.items.map((i) => i.blockId);
+  const cols = "id, client_id, date, title, format, planned_format, status, script";
+  const [{ data: client, error: e1 }, { data: scripts, error: e2 }, { data: others, error: e3 }] = await Promise.all([
+    db().from("clients").select("id, slug, name, specialty, color, avatar_path").eq("id", ev.client_id).single(),
+    db().from("blocks").select(cols).eq("client_id", ev.client_id).eq("format", "roteiro").is("deleted_at", null).order("date"),
+    marked.length
+      ? db().from("blocks").select(cols).eq("client_id", ev.client_id).neq("format", "roteiro").in("id", marked).is("deleted_at", null)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (e1) throw e1;
+  if (e2) throw e2;
+  if (e3) throw e3;
+  const [clients, blocks] = await Promise.all([
+    mapClients([{ ...client, contract_posts: 0, payment_day: null, drive_url: "", instagram_url: "", tiktok_url: "", active: true, notes: "", client_files: [] }], "cliente"),
+    mapBlocks([...(scripts ?? []), ...(others ?? [])].map((b) => ({ ...b, caption: "", suggestion: null, instagram_url: "" })), "cliente"),
+  ]);
+  const event = mapEvents([ev])[0];
+  return {
+    slug: (ev as Row).clients.slug as string,
+    eventId: event.id,
+    items: prod.items,
+    doneElsewhere: prod.doneElsewhere,
+    data: { clients, blocks, events: [event], metrics: [], trends: [], loadedAt: Date.now() },
+  };
+}
+
 /** Dia de produção: o evento, as marcações dele e os roteiros já gravados em outros dias de produção. */
 export async function loadProduction(eventId: string, clientId: string) {
   const { data: ev, error } = await db().from("events").select(EVENT_COLS).eq("id", eventId).eq("client_id", clientId)

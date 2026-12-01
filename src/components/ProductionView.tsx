@@ -1,12 +1,15 @@
 "use client";
 
 import {
-  ArrowLeft, Camera, Check, ChevronDown, EyeOff, FileText, GripVertical, Loader2, RotateCcw, Trash2, Undo2,
+  ArrowLeft, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, EyeOff, FileText, GripVertical, Link2, Loader2,
+  RotateCcw, Trash2, Undo2, X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { setProductionOrder, setProductionState } from "@/app/actions";
+import {
+  setProductionLink, setProductionOrder, setProductionState, sharedProductionOrder, sharedProductionState, sharedUpdateScript,
+} from "@/app/actions";
 import BlockModal from "@/components/BlockModal";
 import { Logo, StatusDot } from "@/components/ui";
 import { formatLong, formatShort } from "@/lib/dates";
@@ -22,14 +25,19 @@ const SWIPE = 90; // px para confirmar o gesto
  * A ordem e as marcações (gravado / escondido) são só para organizar a gravação:
  * não mudam a data nem o status do bloco.
  */
-export default function ProductionView({ slug, mode, eventId, initialItems, doneElsewhere }: {
-  slug: string; mode: "straut" | "cliente"; eventId: string; initialItems: ProductionItem[]; doneElsewhere: string[];
+export default function ProductionView({ slug, mode, eventId, initialItems, doneElsewhere, shareToken = null }: {
+  slug: string; mode: "straut" | "cliente" | "gravacao"; eventId: string; initialItems: ProductionItem[]; doneElsewhere: string[];
+  /** Straut: código do link de gravação (null = desligado). Gravação: o código que abriu a página. */
+  shareToken?: string | null;
 }) {
   const router = useRouter();
   const store = useStore();
   const client = store.getClient(slug);
   const event = store.events.find((e) => e.id === eventId);
   const canEdit = mode === "straut";
+  /** Link de gravação: quem grava marca, reordena e edita o roteiro, sem login. */
+  const shared = mode === "gravacao";
+  const canMark = canEdit || shared;
   const base = canEdit ? `/c/${slug}` : `/p/${slug}`;
 
   const [items, setItems] = useState(initialItems);
@@ -39,12 +47,14 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
   const [hiddenOpen, setHiddenOpen] = useState(false);
 
   const itemMap = useMemo(() => new Map(items.map((i) => [i.blockId, i])), [items]);
+  /** Título e roteiro editados pelo link (a tela muda na hora; o servidor grava por trás). */
+  const [edits, setEdits] = useState<Record<string, { title: string; script: string }>>({});
 
   // Quem entra na lista: roteiros ainda não gravados em outro dia de produção,
   // mais o que já foi marcado aqui (mesmo que o roteiro já tenha avançado para reels).
   const { pending, done, hidden } = useMemo(() => {
     const elsewhere = new Set(doneElsewhere);
-    const list = store.blocks.filter((b) => {
+    const list = store.blocks.map((b) => (edits[b.id] ? { ...b, ...edits[b.id] } : b)).filter((b) => {
       if (b.clientId !== client?.id) return false;
       const it = itemMap.get(b.id);
       if (b.format === "roteiro") return !elsewhere.has(b.id) || !!it;
@@ -58,7 +68,7 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
       done: list.filter((b) => st(b) === "gravado"),
       hidden: list.filter((b) => st(b) === "oculto"),
     };
-  }, [store.blocks, client, itemMap, doneElsewhere]);
+  }, [store.blocks, client, itemMap, doneElsewhere, edits]);
 
   const save = async (fn: () => Promise<{ ok: boolean; error?: string }>) => {
     setSaving((n) => n + 1);
@@ -80,7 +90,7 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
       const max = list.reduce((m, i) => Math.max(m, i.position), -1);
       return [...list, { blockId, state, position: max + 1 }];
     });
-    void save(() => setProductionState(eventId, blockId, state));
+    void save(() => (shared ? sharedProductionState(shareToken ?? "", blockId, state) : setProductionState(eventId, blockId, state)));
   };
 
   const reorder = (ids: string[]) => {
@@ -90,7 +100,12 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
       const others = list.filter((i) => !ids.includes(i.blockId)).map((i) => ({ ...i, position: i.position + ids.length }));
       return [...moved, ...others];
     });
-    void save(() => setProductionOrder(eventId, ids));
+    void save(() => (shared ? sharedProductionOrder(shareToken ?? "", ids) : setProductionOrder(eventId, ids)));
+  };
+
+  const saveScript = (blockId: string, patch: { title: string; script: string }) => {
+    setEdits((e) => ({ ...e, [blockId]: patch }));
+    void save(() => sharedUpdateScript(shareToken ?? "", blockId, patch));
   };
 
   if (!client) return null;
@@ -99,7 +114,7 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 px-6 text-center">
         <p className="text-sm text-muted">Este dia de produção não existe mais.</p>
-        <Link href={base} className="text-sm font-medium underline">Voltar para o calendário</Link>
+        {!shared && <Link href={base} className="text-sm font-medium underline">Voltar para o calendário</Link>}
       </div>
     );
   }
@@ -118,9 +133,11 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
       <header className="border-b border-mist bg-paper">
         <div className="mx-auto flex max-w-[860px] items-center justify-between gap-3 px-4 py-3.5 md:px-8">
           <div className="flex items-center gap-3">
-            <Link href={base} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-graphite hover:bg-cream">
-              <ArrowLeft size={14} /> Calendário
-            </Link>
+            {!shared && (
+              <Link href={base} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-graphite hover:bg-cream">
+                <ArrowLeft size={14} /> Calendário
+              </Link>
+            )}
             <Logo className="h-4" />
             {(saving > 0 || store.busy) && <Loader2 size={15} className="animate-spin text-muted" aria-label="Salvando" />}
           </div>
@@ -167,6 +184,8 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
           </div>
         </div>
 
+        {canEdit && <ShareLink eventId={event.id} initial={shareToken} />}
+
         {canEdit ? (
           <NotesField value={event.notes} onSave={(notes) => store.updateEvent(event.id, { notes })} />
         ) : event.notes ? (
@@ -178,10 +197,11 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
           <h2 className="mb-1 flex items-center gap-2 font-display text-lg font-semibold">
             Para gravar <span className="text-sm font-normal text-muted">{pending.length}</span>
           </h2>
-          {canEdit && (
+          {canMark && (
             <p className="mb-3 text-[11px] leading-relaxed text-muted">
               <span className="md:hidden">Deslize para a direita para marcar como gravado e para a esquerda para esconder. Segure ⠿ e arraste para mudar a ordem.</span>
               <span className="hidden md:inline">Use ✓ para marcar como gravado e o olho para esconder (ou deslize o bloco para os lados). Arraste pelo ⠿ para mudar a ordem. Nada disso muda a data ou o status do conteúdo.</span>
+              {shared && <span className="mt-1 block">Toque no roteiro para ler e editar o texto.</span>}
             </p>
           )}
           {pending.length === 0 ? (
@@ -191,7 +211,7 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
           ) : (
             <PendingList
               blocks={pending}
-              canEdit={canEdit}
+              canEdit={canMark}
               onOpen={setOpenId}
               onDone={(id) => mark(id, "gravado")}
               onHide={(id) => mark(id, "oculto")}
@@ -210,7 +230,7 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
               {done.map((b) => (
                 <li key={b.id}>
                   <Row block={b} onOpen={() => setOpenId(b.id)} tone="done"
-                    action={canEdit ? { label: "Desfazer: voltar para gravar", icon: Undo2, onClick: () => mark(b.id, "pendente") } : undefined} />
+                    action={canMark ? { label: "Desfazer: voltar para gravar", icon: Undo2, onClick: () => mark(b.id, "pendente") } : undefined} />
                 </li>
               ))}
             </ul>
@@ -226,7 +246,7 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
               className="flex w-full items-center gap-2 rounded-xl border border-mist bg-paper px-4 py-3 text-left text-sm font-medium text-graphite hover:bg-cream"
             >
               <EyeOff size={16} className="text-muted" />
-              {canEdit ? "Escondidos" : "Fora deste dia de produção"} <span className="font-normal text-muted">{hidden.length}</span>
+              {canMark ? "Escondidos" : "Fora deste dia de produção"} <span className="font-normal text-muted">{hidden.length}</span>
               <ChevronDown size={16} className={`ml-auto text-muted transition ${hiddenOpen ? "rotate-180" : ""}`} />
             </button>
             {hiddenOpen && (
@@ -234,7 +254,7 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
                 {hidden.map((b) => (
                   <li key={b.id}>
                     <Row block={b} onOpen={() => setOpenId(b.id)} tone="hidden"
-                      action={canEdit ? { label: "Recuperar para a lista", icon: RotateCcw, onClick: () => mark(b.id, "pendente"), text: "Recuperar" } : undefined} />
+                      action={canMark ? { label: "Recuperar para a lista", icon: RotateCcw, onClick: () => mark(b.id, "pendente"), text: "Recuperar" } : undefined} />
                   </li>
                 ))}
               </ul>
@@ -243,17 +263,173 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
         )}
       </main>
 
-      {openId && (
+      {openId && shared && (() => {
+        const b = [...pending, ...done, ...hidden].find((x) => x.id === openId);
+        if (!b) return null;
+        const st = itemMap.get(b.id)?.state ?? "pendente";
+        return (
+          <ScriptModal
+            key={openId}
+            block={b}
+            state={st}
+            onClose={() => setOpenId(null)}
+            onSave={(patch) => saveScript(b.id, patch)}
+            onMark={(s) => mark(b.id, s)}
+            onPrev={idx > 0 ? () => setOpenId(seq[idx - 1]) : undefined}
+            onNext={idx >= 0 && idx < seq.length - 1 ? () => setOpenId(seq[idx + 1]) : undefined}
+            position={idx >= 0 && seq.length > 1 ? `${idx + 1} de ${seq.length}` : undefined}
+          />
+        );
+      })()}
+      {openId && !shared && (
         <BlockModal
           key={openId}
           blockId={openId}
-          mode={mode}
+          mode={mode === "straut" ? "straut" : "cliente"}
           onClose={() => setOpenId(null)}
           onPrev={idx > 0 ? () => setOpenId(seq[idx - 1]) : undefined}
           onNext={idx >= 0 && idx < seq.length - 1 ? () => setOpenId(seq[idx + 1]) : undefined}
           position={idx >= 0 && seq.length > 1 ? `${idx + 1} de ${seq.length}` : undefined}
         />
       )}
+    </div>
+  );
+}
+
+/** Link de gravação (Straut): liga, copia e desliga o link sem login deste dia de produção. */
+function ShareLink({ eventId, initial }: { eventId: string; initial: string | null }) {
+  const [token, setToken] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const url = (t: string) => `${window.location.origin}/g/${t}`;
+  const copy = async (t: string) => {
+    try {
+      await navigator.clipboard.writeText(url(t));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      prompt("Copie o link de gravação:", url(t));
+    }
+  };
+  const turn = async (on: boolean) => {
+    if (!on && !confirm("Desativar o link de gravação? Quem tem o link perde o acesso. Depois você pode criar um link novo.")) return;
+    setBusy(true);
+    try {
+      const r = await setProductionLink(eventId, on);
+      if (!r.ok) { alert(r.error); return; }
+      setToken(r.data);
+      if (r.data) await copy(r.data);
+    } catch {
+      alert("Sem conexão com o servidor. Verifique sua internet e tente novamente.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-mist bg-paper px-4 py-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cream text-graphite"><Link2 size={15} /></span>
+      <span className="min-w-0 flex-1 basis-48">
+        <span className="block text-sm font-medium">Link de gravação</span>
+        <span className="block text-[11px] leading-snug text-muted">
+          {token
+            ? "Ativo: quem tem o link vê esta lista, marca o que foi gravado e edita os roteiros, sem login."
+            : "Para quem vai gravar: abre esta lista sem login, marca o que foi gravado e edita os roteiros."}
+        </span>
+      </span>
+      <span className="flex items-center gap-1.5">
+        {token && (
+          <button onClick={() => turn(false)} disabled={busy} className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-cream hover:text-ink disabled:opacity-50">
+            Desativar
+          </button>
+        )}
+        <button
+          onClick={() => (token ? copy(token) : turn(true))}
+          disabled={busy}
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-graphite disabled:opacity-50"
+        >
+          {busy ? <Loader2 size={13} className="animate-spin" /> : copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? "Link copiado" : token ? "Copiar link" : "Criar link"}
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** Link de gravação: o roteiro aberto para ler e editar (título e texto), com a marcação de gravado. */
+function ScriptModal({ block, state, onClose, onSave, onMark, onPrev, onNext, position }: {
+  block: Block; state: ProductionState; onClose: () => void;
+  onSave: (patch: { title: string; script: string }) => void; onMark: (s: ProductionState) => void;
+  onPrev?: () => void; onNext?: () => void; position?: string;
+}) {
+  const [title, setTitle] = useState(block.title);
+  const [script, setScript] = useState(block.script);
+  const dirty = title !== block.title || script !== block.script;
+  /** Sair (fechar ou ir para outro roteiro) grava o que mudou. */
+  const leave = (go?: () => void) => {
+    if (dirty) {
+      if (!title.trim()) { alert("O título não pode ficar vazio."); return; }
+      onSave({ title: title.trim(), script });
+    }
+    (go ?? onClose)();
+  };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && leaveRef.current();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  const kind = block.plannedFormat ? `Roteiro de ${PLANNED[block.plannedFormat].toLowerCase()}` : block.format === "roteiro" ? "Roteiro" : FORMATS[block.format].label;
+  return (
+    <div className="animate-fade fixed inset-0 z-50 flex items-end justify-center bg-ink/35 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && leave()}>
+      <div role="dialog" aria-label={block.title} className="animate-pop flex max-h-[94dvh] w-full max-w-2xl flex-col rounded-t-2xl bg-paper shadow-2xl sm:rounded-2xl">
+        <div className="flex items-center gap-2 border-b border-mist px-4 py-3">
+          <span className="truncate text-[11px] text-muted">{kind} · publicação {formatShort(block.date)}</span>
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {position && <span className="mr-1 text-[11px] text-muted">{position}</span>}
+            <button aria-label="Anterior" disabled={!onPrev} onClick={() => onPrev && leave(onPrev)} className="rounded-lg p-1.5 text-graphite hover:bg-cream disabled:opacity-30"><ChevronLeft size={17} /></button>
+            <button aria-label="Próximo" disabled={!onNext} onClick={() => onNext && leave(onNext)} className="rounded-lg p-1.5 text-graphite hover:bg-cream disabled:opacity-30"><ChevronRight size={17} /></button>
+            <button aria-label="Fechar" onClick={() => leave()} className="rounded-lg p-1.5 text-graphite hover:bg-cream"><X size={18} /></button>
+          </span>
+        </div>
+        <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 md:px-6">
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            aria-label="Título"
+            className="w-full rounded-lg border border-transparent bg-transparent px-1 py-1 font-display text-xl font-semibold outline-none hover:border-mist focus:border-sand"
+          />
+          <textarea
+            value={script}
+            onChange={(e) => setScript(e.target.value)}
+            aria-label="Roteiro"
+            placeholder="Roteiro"
+            rows={14}
+            className="min-h-[45dvh] w-full flex-1 resize-y rounded-xl border border-mist bg-paper px-3 py-2.5 text-[15px] leading-relaxed outline-none focus:border-sand focus:ring-2 focus:ring-mist"
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-mist px-4 py-3">
+          {state === "gravado" ? (
+            <button onClick={() => onMark("pendente")} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-graphite hover:bg-cream">
+              <Undo2 size={14} /> Voltar para gravar
+            </button>
+          ) : (
+            <button onClick={() => onMark("gravado")} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-paper" style={{ background: GREEN }}>
+              <Check size={14} strokeWidth={2.6} /> Marcar como gravado
+            </button>
+          )}
+          <span className="flex items-center gap-2">
+            {dirty && <span className="text-[11px] text-muted">Alterações não salvas</span>}
+            <button
+              onClick={() => { if (!title.trim()) { alert("O título não pode ficar vazio."); return; } onSave({ title: title.trim(), script }); }}
+              disabled={!dirty}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3.5 py-2 text-xs font-medium text-paper hover:bg-graphite disabled:opacity-40"
+            >
+              <Check size={14} /> Salvar
+            </button>
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

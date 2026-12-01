@@ -61,7 +61,8 @@ compartilhado com os bots do OpenBot (eles leem dali). A cópia local fica em
 
 - Supabase: projeto `phhahgfprdbdarvcgvso` (São Paulo). SQL pelo conector do Supabase.
 - Vercel: deploy automático a cada push na `main` (repositório `straut-sm/straut-brain`).
-- Rotas: `/` painel, `/c/[slug]` página da cliente (Straut), `/p/[slug]` link da cliente, `/login`,
+- Rotas: `/` painel, `/c/[slug]` página da cliente (Straut), `/p/[slug]` link da cliente, `/g/[código]` link de gravação do dia de
+  produção (sem login), `/login`,
   `/api/bots/...` API dos bots, `/api/cron/lixeira` limpeza diária da lixeira (Vercel Cron).
 - Pendências de conta, para lembrar o Guilherme quando fizer sentido: Vercel Pro (o plano Hobby não
   permite uso comercial), Supabase Pro quando o volume crescer, e confirmar que
