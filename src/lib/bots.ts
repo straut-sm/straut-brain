@@ -727,6 +727,39 @@ export async function setProductionOrderApi(id: string, body: Record<string, unk
   return getProductionDay(id);
 }
 
+/**
+ * Monta a lista do dia de uma vez: os roteiros em "gravar" ficam para gravar, nessa ordem; os outros
+ * roteiros que ainda estavam para gravar ficam escondidos. O que já foi gravado não muda.
+ */
+export async function setProductionListApi(id: string, body: Record<string, unknown>) {
+  await eventWithClient(id);
+  const ids = body.gravar;
+  if (!Array.isArray(ids) || ids.length > 500 || !ids.every((x) => UUID.test(String(x))) || new Set(ids).size !== ids.length) {
+    throw new ApiError(400, 'Envie "gravar": a lista dos roteiros que vão ser gravados, na ordem, sem repetir.');
+  }
+  const list = ids.map(String);
+  const day = await getProductionDay(id);
+  const pending = new Set(day.para_gravar.map((b) => (b as { id?: unknown }).id as string));
+  const done = new Set(day.gravados.map((b) => (b as { id?: unknown }).id as string));
+  const hidden = new Set(day.escondidos.map((b) => (b as { id?: unknown }).id as string));
+  const outside = list.filter((x) => !pending.has(x) && !hidden.has(x) && !done.has(x));
+  if (outside.length) {
+    throw new ApiError(404, `Estes blocos não estão na lista deste dia (precisam ser roteiros da cliente ainda não gravados em outro dia): ${outside.join(", ")}`);
+  }
+  const now = new Date().toISOString();
+  const chosen = list.filter((x) => !done.has(x));
+  const rows = [
+    ...chosen.map((x, position) => ({ event_id: id, block_id: x, position, state: "pendente", updated_at: now })),
+    ...[...pending].filter((x) => !chosen.includes(x))
+      .map((x, i) => ({ event_id: id, block_id: x, position: chosen.length + i, state: "oculto", updated_at: now })),
+  ];
+  if (rows.length) {
+    const { error } = await db().from("production_items").upsert(rows, { onConflict: "event_id,block_id" });
+    if (error) throw error;
+  }
+  return getProductionDay(id);
+}
+
 // ---------------------------------------------------------------------------
 // Aba Tendências. Os bots leem tudo e criam ou editam rascunhos; liberar para a
 // cliente continua só com a Straut, pelo painel.

@@ -50,7 +50,8 @@ time: `straut-team/integracoes/api-dos-bots.md`.
 
 - Cabeçalhos: `Authorization: Bearer <BOTS_API_KEY>` e `X-Bot: <nome-do-bot>`.
 - Limite de 60 requisições por minuto por bot; toda chamada fica registrada em `bot_requests`.
-- Também leem as métricas do Instagram, os dias de produção (e marcam a lista) e a aba Tendências
+- Também leem as métricas do Instagram, os dias de produção (e montam a lista: `PUT /producao/:id/lista`
+  define o que vai ser gravado e esconde o resto) e a aba Tendências
   (criam e editam rascunhos e usam "Virar roteiro"; liberar para a cliente continua só no painel).
 - **Métricas:** a Analista grava os números do mLabs com `PUT /clientes/:slug/metricas` (nunca troca um
   motivo do top 3 escrito pela Straut). Os outros bots só leem.
@@ -74,7 +75,8 @@ A página lista os roteiros da cliente ainda não gravados em outro dia de produ
 (`production_items.state`: `pendente`, `gravado`, `oculto`) são só visuais: não mudam a data nem o status do bloco.
 Apagar o evento manda para a Lixeira. Código em `src/components/ProductionView.tsx`.
 
-**Link de gravação** (`/g/[código]`, sem login): a Straut cria no próprio dia de produção ("Criar link"), e o
+**Link de gravação** (`/g/[código]`, sem login): a Straut cria no próprio dia de produção (botão "Link de gravação" no
+cabeçalho → "Criar link"), e o
 código aleatório fica em `events.share_token`; "Desativar" apaga o código e o link para de funcionar. Quem tem o
 link vê só o que a gravação precisa (sem legenda, comentários, mídias, métricas nem observações internas) e pode
 marcar gravado/escondido, reordenar e editar título e roteiro. Cada edição entra no histórico do bloco com o nome

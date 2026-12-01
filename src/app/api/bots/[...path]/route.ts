@@ -4,7 +4,7 @@ import {
   clientSummary, commentApi, createBlockApi, deleteBlockApi, deleteMediaApi, getBlockApi, listClients, logRequest,
   pendencies, publishApi, reorderApi, searchBlocks, sendForApprovalApi, updateBlockApi, uploadUrls,
   clientMetrics, clientProductionDays, createProductionDayApi, getProductionDay, updateProductionDayApi, deleteProductionDayApi,
-  setProductionOrderApi, setProductionStateApi, clientTrends, createTrendApi, getTrendApi, updateTrendApi, deleteTrendApi,
+  setProductionOrderApi, setProductionStateApi, setProductionListApi, clientTrends, createTrendApi, getTrendApi, updateTrendApi, deleteTrendApi,
   trendToScriptApi, saveMetricsApi, newsApi,
 } from "@/lib/bots";
 
@@ -54,6 +54,7 @@ const routes: { method: string; pattern: string[]; run: Handler; status?: number
   { method: "PATCH", pattern: ["producao", ":id"], run: async ({ seg, body }) => updateProductionDayApi(seg[1], await body()) },
   { method: "DELETE", pattern: ["producao", ":id"], run: ({ seg, bot }) => deleteProductionDayApi(seg[1], bot) },
   { method: "PUT", pattern: ["producao", ":id", "ordem"], run: async ({ seg, body }) => setProductionOrderApi(seg[1], await body()) },
+  { method: "PUT", pattern: ["producao", ":id", "lista"], run: async ({ seg, body }) => setProductionListApi(seg[1], await body()) },
   { method: "PUT", pattern: ["producao", ":id", "roteiros", ":bloco"], run: async ({ seg, body }) => setProductionStateApi(seg[1], seg[3], await body()) },
 
   // Aba Tendências (rascunhos; liberar para a cliente só pelo painel)

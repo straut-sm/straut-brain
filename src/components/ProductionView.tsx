@@ -142,9 +142,12 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
             {(saving > 0 || store.busy) && <Loader2 size={15} className="animate-spin text-muted" aria-label="Salvando" />}
           </div>
           {canEdit && (
+            <div className="flex items-center gap-1">
+            <ShareLink eventId={event.id} initial={shareToken} />
             <button onClick={removeEvent} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-muted hover:bg-[#f6e3dc] hover:text-[#b9583a]">
               <Trash2 size={14} /> <span className="hidden sm:inline">Excluir dia de produção</span>
             </button>
+            </div>
           )}
         </div>
       </header>
@@ -183,8 +186,6 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
             </div>
           </div>
         </div>
-
-        {canEdit && <ShareLink eventId={event.id} initial={shareToken} />}
 
         {canEdit ? (
           <NotesField value={event.notes} onSave={(notes) => store.updateEvent(event.id, { notes })} />
@@ -296,11 +297,21 @@ export default function ProductionView({ slug, mode, eventId, initialItems, done
   );
 }
 
-/** Link de gravação (Straut): liga, copia e desliga o link sem login deste dia de produção. */
+/** Link de gravação (Straut): botão discreto no cabeçalho para criar, copiar e desligar o link sem login. */
 function ShareLink({ eventId, initial }: { eventId: string; initial: string | null }) {
   const [token, setToken] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
   const url = (t: string) => `${window.location.origin}/g/${t}`;
   const copy = async (t: string) => {
     try {
@@ -319,6 +330,7 @@ function ShareLink({ eventId, initial }: { eventId: string; initial: string | nu
       if (!r.ok) { alert(r.error); return; }
       setToken(r.data);
       if (r.data) await copy(r.data);
+      else setOpen(false);
     } catch {
       alert("Sem conexão com o servidor. Verifique sua internet e tente novamente.");
     } finally {
@@ -326,31 +338,42 @@ function ShareLink({ eventId, initial }: { eventId: string; initial: string | nu
     }
   };
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-mist bg-paper px-4 py-3">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cream text-graphite"><Link2 size={15} /></span>
-      <span className="min-w-0 flex-1 basis-48">
-        <span className="block text-sm font-medium">Link de gravação</span>
-        <span className="block text-[11px] leading-snug text-muted">
-          {token
-            ? "Ativo: quem tem o link vê esta lista, marca o que foi gravado e edita os roteiros, sem login."
-            : "Para quem vai gravar: abre esta lista sem login, marca o que foi gravado e edita os roteiros."}
-        </span>
-      </span>
-      <span className="flex items-center gap-1.5">
-        {token && (
-          <button onClick={() => turn(false)} disabled={busy} className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-cream hover:text-ink disabled:opacity-50">
-            Desativar
-          </button>
-        )}
-        <button
-          onClick={() => (token ? copy(token) : turn(true))}
-          disabled={busy}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-graphite disabled:opacity-50"
-        >
-          {busy ? <Loader2 size={13} className="animate-spin" /> : copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? "Link copiado" : token ? "Copiar link" : "Criar link"}
-        </button>
-      </span>
+    <div ref={box} className="relative">
+      <button
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        title="Link de gravação"
+        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-muted hover:bg-cream hover:text-ink"
+      >
+        <Link2 size={14} />
+        <span className="hidden sm:inline">Link de gravação</span>
+        {token && <span className="h-1.5 w-1.5 rounded-full" style={{ background: GREEN }} aria-label="ativo" />}
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-30 mt-1.5 w-[280px] rounded-2xl border border-mist bg-paper p-3.5 shadow-lg">
+          <p className="text-sm font-medium">Link de gravação</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted">
+            {token
+              ? "Ativo: quem tem o link vê esta lista, marca o que foi gravado e edita os roteiros, sem login."
+              : "Para quem vai gravar: abre esta lista sem login, marca o que foi gravado e edita os roteiros."}
+          </p>
+          <div className="mt-3 flex items-center justify-end gap-1.5">
+            {token && (
+              <button onClick={() => turn(false)} disabled={busy} className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-cream hover:text-ink disabled:opacity-50">
+                Desativar
+              </button>
+            )}
+            <button
+              onClick={() => (token ? copy(token) : turn(true))}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-graphite disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={13} className="animate-spin" /> : copied ? <Check size={13} /> : <Copy size={13} />}
+              {copied ? "Link copiado" : token ? "Copiar link" : "Criar link"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
