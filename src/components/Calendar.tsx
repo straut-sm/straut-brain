@@ -219,7 +219,7 @@ function DesktopGrid({
               >
                 <div className="mb-1 flex items-center justify-between px-0.5">
                   <span
-                    className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs ${isToday ? "bg-ink font-semibold text-paper" : "text-graphite"}`}
+                    className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs ${isToday ? "bg-[#b9583a] font-semibold text-paper" : "text-graphite"}`}
                   >
                     {day}
                   </span>
@@ -329,7 +329,8 @@ function MobileView({
                   onClick={() => (items.length || dayEvents.length ? pick(date) : onAdd ? onAdd(date) : undefined)}
                   className={`flex h-12 flex-col items-center justify-start gap-1 rounded-lg pt-1.5 ${isSel ? "bg-cream ring-1 ring-sand" : ""}`}
                 >
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[12px] ${date === today ? "bg-ink font-semibold text-paper" : dayEvents.length ? "font-semibold text-ink ring-1 ring-ink" : "text-graphite"}`}>
+                  <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[12px] ${date === today ? "bg-[#b9583a] font-semibold text-paper" : dayEvents.length ? "font-semibold text-ink" : "text-graphite"} ${dayEvents.length ? "ring-1 ring-ink ring-offset-1 ring-offset-paper" : ""}`}
+                    title={dayEvents.length ? "Dia de produção" : undefined}>
                     {day}
                   </span>
                   <span className="flex max-w-full flex-wrap justify-center gap-[3px] px-0.5">
