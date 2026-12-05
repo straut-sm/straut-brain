@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Block, Client } from "@/lib/types";
 import { FORMATS } from "@/lib/meta";
+import { suggestionWhere } from "@/lib/suggestion";
 import { MONTHS, formatShort, inMonth, todayYmd } from "@/lib/dates";
 import Calendar, { StatusLegend } from "@/components/Calendar";
 import BlockModal from "@/components/BlockModal";
@@ -60,7 +61,7 @@ export default function ControlPage({ trendWeeks = 0 }: { trendWeeks?: number })
   const attention = useMemo(() => {
     const items: { blockId: string; clientId: string; title: string; text: string; icon: "sug" | "com" | "file" }[] = [];
     activeBlocks.forEach((b) => {
-      if (b.suggestion) items.push({ blockId: b.id, clientId: b.clientId, title: b.title, text: `Sugeriu alteração ${b.suggestion.field === "caption" ? "na legenda" : "no roteiro"}`, icon: "sug" });
+      if (b.suggestion) items.push({ blockId: b.id, clientId: b.clientId, title: b.title, text: `Sugeriu alteração ${suggestionWhere(b.suggestion)}`, icon: "sug" });
       const unseen = b.comments.filter((c) => !c.seen && c.by === "Cliente");
       if (unseen.length) items.push({ blockId: b.id, clientId: b.clientId, title: b.title, text: `“${unseen[unseen.length - 1].text}”`, icon: "com" });
     });

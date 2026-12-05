@@ -7,7 +7,8 @@ import type { Result } from "@/app/actions";
 import { hueOf } from "./meta";
 import { browserClient } from "./supabase/browser";
 import type { ClientMetrics } from "./metrics";
-import type { TrendsInfo } from "./types";
+import type { SuggestionField, TrendsInfo } from "./types";
+import { applySuggestion, buildSuggestion } from "./suggestion";
 import type { Block, CalendarEvent, Client, ClientInput, FileKind, Format, MediaKind, PostFormat, Role, Status } from "./types";
 
 interface Data {
@@ -29,14 +30,15 @@ interface Store extends Data {
   getClient: (slug: string) => Client | undefined;
   clientById: (id: string) => Client | undefined;
   createBlock: (clientId: string, date: string) => Promise<string | null>;
-  updateBlock: (id: string, patch: Partial<Pick<Block, "title" | "caption" | "script" | "date">>) => Promise<void>;
+  updateBlock: (id: string, patch: Partial<Pick<Block, "title" | "caption" | "script" | "direction" | "date">>) => Promise<void>;
   changeFormat: (id: string, format: Format) => Promise<void>;
   setPlannedFormat: (id: string, planned: PostFormat | null) => Promise<void>;
   advanceScript: (id: string) => Promise<void>;
   restoreVersion: (id: string, historyId: string) => Promise<void>;
   setStatus: (id: string, status: Status) => Promise<void>;
   approve: (id: string) => Promise<void>;
-  suggest: (id: string, field: "caption" | "script", proposed: string) => Promise<void>;
+  /** Sugestão da cliente: legenda e/ou roteiro (só entram os campos que mudaram). */
+  suggest: (id: string, changes: Partial<Record<SuggestionField, string>>) => Promise<void>;
   resolveSuggestion: (id: string, accept: boolean) => Promise<void>;
   addComment: (id: string, text: string) => Promise<void>;
   markCommentsSeen: (id: string) => Promise<void>;
@@ -195,7 +197,7 @@ export function StoreProvider({ initial, role, children }: { initial: Data; role
       const id = crypto.randomUUID();
       const draft: Block = {
         id, clientId, date, title: "Novo conteúdo", format: "roteiro", status: "em_producao",
-        caption: "", script: "", media: [], hue: hueOf(id), instagramUrl: "", history: [], comments: [],
+        caption: "", script: "", direction: "", media: [], hue: hueOf(id), instagramUrl: "", history: [], comments: [],
       };
       setData((d) => ({ ...d, blocks: [...d.blocks, draft] }));
       void blockOp(id, null, () => A.createBlock(id, clientId, date));
@@ -232,6 +234,7 @@ export function StoreProvider({ initial, role, children }: { initial: Data; role
         if (!v) return b;
         return {
           ...b, format: v.format, title: v.title, caption: v.caption, script: v.script, date: v.date,
+          direction: v.direction ?? b.direction,
           plannedFormat: v.plannedFormat === undefined ? b.plannedFormat : (v.plannedFormat ?? undefined),
           status: v.format === "roteiro" && b.status === "publicado" ? "aprovado" : b.status,
         };
@@ -240,17 +243,20 @@ export function StoreProvider({ initial, role, children }: { initial: Data; role
     ),
     setStatus: (id, status) => blockOp(id, (b) => ({ ...b, status, suggestion: undefined }), () => A.setStatus(id, status)),
     approve: (id) => blockOp(id, (b) => ({ ...b, status: "aprovado" }), () => A.approve(id)),
-    suggest: (id, field, proposed) => blockOp(
+    suggest: (id, changes) => blockOp(
       id,
-      (b) => ({ ...b, status: "ajuste_sugerido", suggestion: { field, original: b[field], proposed, at: new Date().toISOString() } }),
-      () => A.suggest(id, field, proposed),
+      (b) => {
+        const s = buildSuggestion({ caption: b.caption, script: b.script }, changes);
+        return s ? { ...b, status: "ajuste_sugerido", suggestion: s } : b;
+      },
+      () => A.suggest(id, changes),
     ),
     resolveSuggestion: (id, accept) => blockOp(
       id,
       (b) => {
         if (!b.suggestion) return b;
         return accept
-          ? { ...b, [b.suggestion.field]: b.suggestion.proposed, suggestion: undefined, status: "aprovado" }
+          ? { ...b, ...applySuggestion(b.suggestion), suggestion: undefined, status: "aprovado" }
           : { ...b, suggestion: undefined, status: "aguardando_aprovacao" };
       },
       () => A.resolveSuggestion(id, accept),

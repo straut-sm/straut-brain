@@ -53,6 +53,8 @@ export interface Snapshot {
   caption: string;
   script: string;
   date: string;
+  /** Direcionamento (versões salvas antes desta função não têm). */
+  direction?: string;
   /** Formato planejado do roteiro (versões salvas antes desta função não têm). */
   plannedFormat?: PostFormat | null;
 }
@@ -68,11 +70,18 @@ export interface HistoryEntry {
   bot?: string;
 }
 
-export interface Suggestion {
-  field: "caption" | "script";
+export type SuggestionField = "caption" | "script";
+
+export interface SuggestionPart {
+  field: SuggestionField;
   original: string;
   proposed: string;
+}
+
+/** Sugestão da cliente: legenda, roteiro ou os dois (ver src/lib/suggestion.ts). */
+export interface Suggestion {
   at: string;
+  parts: SuggestionPart[];
 }
 
 export interface Comment {
@@ -108,6 +117,8 @@ export interface Block {
   status: Status;
   caption: string;
   script: string;
+  /** Direcionamento do roteiro (como gravar). A cliente vê, mas não sugere mudanças. */
+  direction: string;
   media: MediaItem[];
   /** Variação de cor do espaço reservado quando ainda não há mídia. */
   hue: number;

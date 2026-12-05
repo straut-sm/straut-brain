@@ -54,7 +54,7 @@ expande para uma linha do tempo com as versões anteriores.
 ### Permissões da cliente
 
 - **Aprovar**
-- **Sugerir alteração**: edita direto no texto; a sugestão aparece como no "controle de alterações"
+- **Sugerir alteração**: edita direto no texto (no roteiro, também na legenda; o direcionamento não); a sugestão aparece como no "controle de alterações"
   do Word (removido riscado, incluído em destaque). Status vira "Ajuste sugerido". A Straut
   **aceita ou recusa** — a versão oficial só muda com a confirmação da Straut.
 - **Comentar**

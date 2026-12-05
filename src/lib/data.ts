@@ -5,7 +5,8 @@ import { driveIdOf, drivePreviewUrl, isDrivePath } from "./drive";
 import { purgeSoon } from "./trash";
 import type { ClientMetrics } from "./metrics";
 import type { TrendItem, TrendsInfo } from "./types";
-import type { Block, CalendarEvent, ProductionItem, Client, ClientFile, Comment, HistoryEntry, MediaItem, Role, Snapshot, Suggestion } from "./types";
+import type { Block, CalendarEvent, ProductionItem, Client, ClientFile, Comment, HistoryEntry, MediaItem, Role, Snapshot } from "./types";
+import { readSuggestion } from "./suggestion";
 
 // ---------------------------------------------------------------------------
 // Links assinados (mídias privadas). Guardados em memória por ~50 min para
@@ -50,7 +51,7 @@ type Row = Record<string, any>;
 const CLIENT_COLS =
   "id, slug, name, specialty, color, contract_posts, payment_day, drive_url, instagram_url, tiktok_url, active, notes, avatar_path, client_files(id, name, kind, size_bytes, created_at, deleted_at)";
 export const BLOCK_COLS =
-  "id, client_id, date, title, format, planned_format, status, caption, script, suggestion, instagram_url, block_media(id, kind, path, position, deleted_at), block_history(id, at, author, action, before, bot), block_comments(id, at, author, text, seen, bot, internal)";
+  "id, client_id, date, title, format, planned_format, status, caption, script, direction, suggestion, instagram_url, block_media(id, kind, path, position, deleted_at), block_history(id, at, author, action, before, bot), block_comments(id, at, author, text, seen, bot, internal)";
 
 async function mapClients(rows: Row[], role: Role): Promise<Client[]> {
   const avatars = await signMany("midia", rows.map((r) => r.avatar_path).filter(Boolean));
@@ -90,7 +91,8 @@ export async function mapBlocks(rows: Row[], viewer: Role = "straut"): Promise<B
     status: r.status,
     caption: r.caption,
     script: r.script,
-    suggestion: (r.suggestion as Suggestion | null) ?? undefined,
+    direction: r.direction ?? "",
+    suggestion: readSuggestion(r.suggestion),
     hue: hueOf(r.id),
     instagramUrl: r.instagram_url ?? "",
     media: ((r.block_media ?? []) as Row[])
@@ -268,7 +270,7 @@ export async function loadSharedProduction(token: string) {
   const prod = await loadProduction(ev.id, ev.client_id);
   if (!prod) return null;
   const marked = prod.items.map((i) => i.blockId);
-  const cols = "id, client_id, date, title, format, planned_format, status, script";
+  const cols = "id, client_id, date, title, format, planned_format, status, script, direction";
   const [{ data: client, error: e1 }, { data: scripts, error: e2 }, { data: others, error: e3 }] = await Promise.all([
     db().from("clients").select("id, slug, name, specialty, color, avatar_path").eq("id", ev.client_id).single(),
     db().from("blocks").select(cols).eq("client_id", ev.client_id).eq("format", "roteiro").is("deleted_at", null).order("date"),

@@ -4,6 +4,7 @@ import { db } from "./supabase/admin";
 import { BLOCK_COLS, EVENT_COLS, TREND_COLS, loadMetrics, loadProduction, mapBlocks, mapEvents, mapTrends } from "./data";
 import { addDays, matchPosts, summarize } from "./metrics";
 import { trendToBlock } from "./trends";
+import { applySuggestion, readSuggestion } from "./suggestion";
 import { driveFileId, drivePath } from "./drive";
 import { trashBlock, trashEvent, trashMedia, trashTrend } from "./trash";
 import type { Block, Format, MediaKind, PostFormat, ProductionState, Status, TrendItem } from "./types";
@@ -140,6 +141,7 @@ function serialize(b: Block, slug: string, full: boolean) {
     status: b.status,
     legenda: b.caption,
     roteiro: b.script,
+    direcionamento: b.direction,
     link_instagram: b.instagramUrl || null,
     midias: b.media.map((m) => ({
       id: m.id,
@@ -150,7 +152,10 @@ function serialize(b: Block, slug: string, full: boolean) {
     tem_video: b.media.some((m) => m.kind === "video"),
     tem_capa: b.media.some((m) => m.kind === "cover"),
     sugestao_pendente: b.suggestion
-      ? { campo: b.suggestion.field === "caption" ? "legenda" : "roteiro", original: b.suggestion.original, proposta: b.suggestion.proposed, em: b.suggestion.at }
+      ? {
+          em: b.suggestion.at,
+          alteracoes: b.suggestion.parts.map((p) => ({ campo: p.field === "caption" ? "legenda" : "roteiro", original: p.original, proposta: p.proposed })),
+        }
       : null,
     comentarios_nao_lidos: b.comments.filter((c) => c.by === "Cliente" && !c.seen).length,
   };
@@ -299,24 +304,24 @@ export async function pendencies() {
 // Escrita (nada destrutivo)
 // ---------------------------------------------------------------------------
 
-type Snap = { format: string; title: string; caption: string; script: string; date: string; plannedFormat: string | null };
+type Snap = { format: string; title: string; caption: string; script: string; direction: string; date: string; plannedFormat: string | null };
 
 async function rawBlock(id: string) {
   if (!UUID.test(id)) throw new ApiError(404, "Bloco não encontrado.");
   const { data } = await db().from("blocks")
-    .select("id, client_id, date, title, format, planned_format, status, caption, script, suggestion, clients(slug, active)")
+    .select("id, client_id, date, title, format, planned_format, status, caption, script, direction, suggestion, clients(slug, active)")
     .eq("id", id).is("deleted_at", null).maybeSingle();
   const c = (data as { clients?: { slug: string; active: boolean } } | null)?.clients;
   if (!data || !c?.active) throw new ApiError(404, "Bloco não encontrado.");
   return data as unknown as {
     id: string; client_id: string; date: string; title: string; format: Format; planned_format: PostFormat | null;
-    status: Status; caption: string; script: string;
-    suggestion: { field: "caption" | "script"; original: string; proposed: string; at: string } | null;
+    status: Status; caption: string; script: string; direction: string;
+    suggestion: unknown;
   };
 }
 
 const snap = (b: Awaited<ReturnType<typeof rawBlock>>): Snap => ({
-  format: b.format, title: b.title, caption: b.caption, script: b.script, date: b.date, plannedFormat: b.planned_format ?? null,
+  format: b.format, title: b.title, caption: b.caption, script: b.script, direction: b.direction ?? "", date: b.date, plannedFormat: b.planned_format ?? null,
 });
 
 async function history(blockId: string, bot: string, action: string, before?: Snap) {
@@ -343,16 +348,17 @@ export async function createBlockApi(slug: string, bot: string, body: Record<str
   const title = (text(body.titulo, "titulo", 200) ?? "").trim() || "Novo conteúdo";
   const script = text(body.roteiro, "roteiro", 20000) ?? "";
   const caption = text(body.legenda, "legenda", 5000) ?? "";
+  const direction = text(body.direcionamento, "direcionamento", 5000) ?? "";
   const id = randomUUID();
   const { error } = await db().from("blocks").insert({
-    id, client_id: c.id, date, format, planned_format: planned, status: "em_producao", title, script, caption,
+    id, client_id: c.id, date, format, planned_format: planned, status: "em_producao", title, script, caption, direction,
   });
   if (error) throw error;
   await history(id, bot, `Bloco criado como ${FORMAT_LABEL[format]}`);
   return getBlockApi(id);
 }
 
-const FIELD_NAMES = { title: "título", caption: "legenda", script: "roteiro", date: "data de postagem" } as const;
+const FIELD_NAMES = { title: "título", caption: "legenda", script: "roteiro", direction: "direcionamento", date: "data de postagem" } as const;
 
 export async function updateBlockApi(id: string, bot: string, body: Record<string, unknown>) {
   const b = await rawBlock(id);
@@ -360,6 +366,7 @@ export async function updateBlockApi(id: string, bot: string, body: Record<strin
     title: text(body.titulo, "titulo", 200)?.trim(),
     caption: text(body.legenda, "legenda", 5000),
     script: text(body.roteiro, "roteiro", 20000),
+    direction: text(body.direcionamento, "direcionamento", 5000),
     date: ymdParam(body.data as string | undefined, "data"),
   };
   if (next.title === "") throw new ApiError(400, "O título não pode ficar vazio.");
@@ -509,8 +516,9 @@ export async function publishApi(id: string, bot: string) {
 /** Aceita a sugestão pendente da cliente: aplica o texto dela e o bloco fica aprovado. */
 export async function acceptSuggestionApi(id: string, bot: string) {
   const b = await rawBlock(id);
-  if (!b.suggestion || b.status !== "ajuste_sugerido") throw new ApiError(409, "Este bloco não tem sugestão pendente da cliente.");
-  await patchBlock(id, { [b.suggestion.field]: b.suggestion.proposed, suggestion: null, status: "aprovado" });
+  const s = readSuggestion(b.suggestion);
+  if (!s || b.status !== "ajuste_sugerido") throw new ApiError(409, "Este bloco não tem sugestão pendente da cliente.");
+  await patchBlock(id, { ...applySuggestion(s), suggestion: null, status: "aprovado" });
   await history(id, bot, "Aceitou a sugestão da cliente", snap(b));
   return getBlockApi(id);
 }
@@ -580,6 +588,8 @@ export async function clientMetrics(slug: string, p: URLSearchParams) {
       posts: s.postCount,
       alcance_medio: round(s.avgReach),
       alcance_medio_variacao_pct: round(s.avgReachDelta, 1),
+      visualizacoes: s.views,
+      visualizacoes_variacao_pct: round(s.viewsDelta, 1),
       seguidores: s.followers,
       seguidores_ganhos: s.followersGain,
       seguidores_ganhos_desde: s.followersSince,

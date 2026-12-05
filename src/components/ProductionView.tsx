@@ -422,6 +422,12 @@ function ScriptModal({ block, state, onClose, onSave, onMark, onPrev, onNext, po
             aria-label="Título"
             className="w-full rounded-lg border border-transparent bg-transparent px-1 py-1 font-display text-xl font-semibold outline-none hover:border-mist focus:border-sand"
           />
+          {block.direction && (
+            <div className="rounded-xl border border-mist bg-cream/60 px-3 py-2.5">
+              <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted">Direcionamento</p>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-graphite">{block.direction}</p>
+            </div>
+          )}
           <textarea
             value={script}
             onChange={(e) => setScript(e.target.value)}

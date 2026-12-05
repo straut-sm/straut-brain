@@ -85,8 +85,10 @@ function syncLabel(iso: string) {
 }
 
 /** Uma métrica dentro do bloco único (divisórias entre as células, sem cartão próprio). */
+// Celular: a primeira ocupa a linha toda e as outras ficam 2 × 2. Computador: 5 lado a lado.
 const CELL_BORDER = [
-  "",
+  "col-span-2 border-b border-mist lg:col-span-1 lg:border-b-0",
+  "border-mist lg:border-l",
   "border-l border-mist",
   "border-t border-mist lg:border-l lg:border-t-0",
   "border-l border-t border-mist lg:border-t-0",
@@ -143,7 +145,7 @@ export default function MetricsSection({ metrics, blocks, canEdit, onOpen }: {
         Desempenho no Instagram
       </SectionTitle>
       <p className="-mt-2 mb-3 text-xs text-muted">{periodLabel(s)}<span className="block sm:hidden">{syncLabel(metrics.syncedAt)}</span></p>
-      <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-mist bg-paper lg:grid-cols-4">
+      <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-mist bg-paper lg:grid-cols-5">
         <Stat
           i={0}
           hero
@@ -155,6 +157,15 @@ export default function MetricsSection({ metrics, blocks, canEdit, onOpen }: {
         />
         <Stat
           i={1}
+          label="Visualizações"
+          short="Visualiz."
+          value={fmtInt(s.views)}
+          sub="no mês · reels"
+          delta={s.viewsDelta}
+          series={s.series.views}
+        />
+        <Stat
+          i={2}
           label="Seguidores"
           value={s.followers === null ? "—" : fmtInt(s.followers)}
           sub={gain === null ? undefined : s.followersSince ? `ganho desde ${s.followersSince.slice(8)}/${s.followersSince.slice(5, 7)}` : "ganho no mês"}
@@ -163,8 +174,8 @@ export default function MetricsSection({ metrics, blocks, canEdit, onOpen }: {
           tone={gain === null ? undefined : gain > 0 ? UP : gain < 0 ? DOWN : FLAT}
           series={s.series.followers}
         />
-        <Stat i={2} label="Salvamentos" value={fmtInt(s.saves)} sub="no mês" delta={s.savesDelta} series={s.series.saves} />
-        <Stat i={3} label="Compartilhamentos" short="Compart." value={fmtInt(s.shares)} sub="no mês" delta={s.sharesDelta} series={s.series.shares} />
+        <Stat i={3} label="Salvamentos" value={fmtInt(s.saves)} sub="no mês" delta={s.savesDelta} series={s.series.saves} />
+        <Stat i={4} label="Compartilhamentos" short="Compart." value={fmtInt(s.shares)} sub="no mês" delta={s.sharesDelta} series={s.series.shares} />
       </div>
 
       {s.top.length > 0 && (
@@ -234,6 +245,7 @@ function TopPost({ post, rank, clientId, block, canEdit, onOpen }: {
           <p className="line-clamp-2 text-sm font-medium leading-snug">{title}</p>
           <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-graphite tabular-nums">
             <span><b className="font-semibold">{fmtInt(post.reach)}</b> alcance</span>
+            {post.views > 0 && <span><b className="font-semibold">{fmtInt(post.views)}</b> visualiz.</span>}
             <span><b className="font-semibold">{fmtInt(post.saves)}</b> salv.</span>
             <span><b className="font-semibold">{fmtInt(post.shares)}</b> compart.</span>
           </div>
@@ -266,8 +278,8 @@ function Waiting() {
     <section className="mb-9">
       <SectionTitle>Desempenho no Instagram</SectionTitle>
       <div className="relative">
-        <div className="pointer-events-none grid select-none grid-cols-2 overflow-hidden rounded-2xl border border-mist bg-paper opacity-60 blur-[6px] lg:grid-cols-4" aria-hidden>
-          {[[0, 6, 4, 9, 7, 12], [3, 4, 6, 6, 8, 9], [5, 3, 6, 4, 7, 5], [2, 5, 3, 6, 4, 7]].map((v, i) => (
+        <div className="pointer-events-none grid select-none grid-cols-2 overflow-hidden rounded-2xl border border-mist bg-paper opacity-60 blur-[6px] lg:grid-cols-5" aria-hidden>
+          {[[0, 6, 4, 9, 7, 12], [4, 7, 5, 8, 6, 10], [3, 4, 6, 6, 8, 9], [5, 3, 6, 4, 7, 5], [2, 5, 3, 6, 4, 7]].map((v, i) => (
             <Stat key={i} i={i} label="Carregando" value="0.000" delta={null} series={v} hero={i === 0} />
           ))}
         </div>

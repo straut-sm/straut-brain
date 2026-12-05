@@ -44,7 +44,7 @@ const arrow = (d: number | null) => {
   return t === FLAT ? "=" : `${t === UP ? "↑" : "↓"}${Math.round(Math.abs(d))}%`;
 };
 
-/** Números do mês: alcance médio, gráfico, seguidores, salvamentos, compartilhamentos e um aviso. */
+/** Números do mês: alcance médio, gráfico, visualizações, seguidores, salvamentos, compartilhamentos e um aviso. */
 export function CardMetrics({ s }: { s: Summary }) {
   const t = toneOf(s.avgReachDelta);
   const gain = s.followersGain;
@@ -60,7 +60,8 @@ export function CardMetrics({ s }: { s: Summary }) {
       </div>
       <p className="mt-0.5 font-display text-[28px] font-semibold leading-none tracking-tight tabular-nums">{s.avgReach === null ? "—" : fmtInt(s.avgReach)}</p>
       <div className="my-1.5"><Sparkline values={s.series.reach} color={t.line} height={36} /></div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+        <Mini label="Visualizações" value={fmtInt(s.views)} extra={arrow(s.viewsDelta)} color={toneOf(s.viewsDelta).text} />
         <Mini
           label="Seguidores"
           value={s.followers === null ? "—" : fmtInt(s.followers)}

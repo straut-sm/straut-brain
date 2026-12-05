@@ -12,7 +12,8 @@ import { EVENT_COLS, TREND_COLS, loadBlock, mapEvents, mapTrends } from "@/lib/d
 import { driveFileId, drivePath } from "@/lib/drive";
 import { trendToBlock } from "@/lib/trends";
 import { listTrash, purgeItem, restoreItem, trashBlock, trashEvent, trashFile, trashMedia, trashTrend, type TrashEntry, type TrashKind } from "@/lib/trash";
-import type { Block, CalendarEvent, ClientInput, ProductionState, TrendInput, TrendItem, FileKind, Format, MediaKind, PostFormat, Snapshot, Status } from "@/lib/types";
+import type { Block, CalendarEvent, ClientInput, ProductionState, TrendInput, TrendItem, FileKind, Format, MediaKind, PostFormat, Snapshot, Status, SuggestionField } from "@/lib/types";
+import { applySuggestion, buildSuggestion, readSuggestion, suggestionWhere } from "@/lib/suggestion";
 
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -30,7 +31,7 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
 async function getBlock(id: string) {
   const { data, error } = await db()
     .from("blocks")
-    .select("id, client_id, date, title, format, planned_format, status, caption, script, suggestion, instagram_url")
+    .select("id, client_id, date, title, format, planned_format, status, caption, script, direction, suggestion, instagram_url")
     .eq("id", id)
     .is("deleted_at", null)
     .single();
@@ -39,7 +40,7 @@ async function getBlock(id: string) {
 }
 
 const snap = (b: any): Snapshot => ({
-  format: b.format, title: b.title, caption: b.caption, script: b.script, date: b.date, plannedFormat: b.planned_format ?? null,
+  format: b.format, title: b.title, caption: b.caption, script: b.script, direction: b.direction ?? "", date: b.date, plannedFormat: b.planned_format ?? null,
 });
 
 const POST_FORMATS: PostFormat[] = ["reels", "carrossel", "foto"];
@@ -109,9 +110,9 @@ export async function createBlock(id: string, clientId: string, date: string): B
   });
 }
 
-const FIELD_NAMES: Record<string, string> = { title: "título", caption: "legenda", script: "roteiro", date: "data de postagem" };
+const FIELD_NAMES: Record<string, string> = { title: "título", caption: "legenda", script: "roteiro", direction: "direcionamento", date: "data de postagem" };
 
-export async function updateBlock(id: string, patch: { title?: string; caption?: string; script?: string; date?: string }): BlockResult {
+export async function updateBlock(id: string, patch: { title?: string; caption?: string; script?: string; direction?: string; date?: string }): BlockResult {
   return run(async () => {
     const [, b] = await Promise.all([requireAdmin(), getBlock(id)]);
     const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter((k) => patch[k] !== undefined && patch[k] !== b[k]);
@@ -182,6 +183,7 @@ export async function restoreVersion(id: string, historyId: string): BlockResult
     const format = v.format in FORMATS ? v.format : b.format;
     const patch: Record<string, unknown> = { format, title: v.title, caption: v.caption, script: v.script, date: v.date };
     if (v.plannedFormat !== undefined) patch.planned_format = v.plannedFormat;
+    if (v.direction !== undefined) patch.direction = v.direction;
     // Roteiro não tem "Publicado"
     if (format === "roteiro" && b.status === "publicado") patch.status = "aprovado";
     await Promise.all([
@@ -239,19 +241,20 @@ export async function approve(id: string): BlockResult {
   });
 }
 
-export async function suggest(id: string, field: "caption" | "script", proposed: string): BlockResult {
+/** Sugestão da cliente na legenda, no roteiro ou nos dois (só os campos que mudaram entram). */
+export async function suggest(id: string, changes: Partial<Record<SuggestionField, string>>): BlockResult {
   return run(async () => {
     const b = await getBlock(id);
     const who = await requireClientAccess(b.client_id);
-    if (field !== "caption" && field !== "script") throw new AccessError("Campo inválido.");
     if (b.status !== "aguardando_aprovacao") throw new AccessError("Este conteúdo não está aguardando aprovação.");
-    if (proposed.trim() !== String(b[field]).trim()) {
+    const clean = Object.fromEntries(
+      Object.entries(changes ?? {}).filter(([k, v]) => (k === "caption" || k === "script") && typeof v === "string").map(([k, v]) => [k, (v as string).slice(0, 20000)]),
+    );
+    const s = buildSuggestion({ caption: b.caption ?? "", script: b.script ?? "" }, clean);
+    if (s) {
       await Promise.all([
-        update("blocks", id, {
-          status: "ajuste_sugerido",
-          suggestion: { field, original: b[field], proposed, at: new Date().toISOString() },
-        }),
-        log(id, who, `Sugeriu alteração ${field === "caption" ? "na legenda" : "no roteiro"}`),
+        update("blocks", id, { status: "ajuste_sugerido", suggestion: s }),
+        log(id, who, `Sugeriu alteração ${suggestionWhere(s)}`),
       ]);
     }
     return loadBlock(id, who === "Cliente" ? "cliente" : "straut");
@@ -261,10 +264,11 @@ export async function suggest(id: string, field: "caption" | "script", proposed:
 export async function resolveSuggestion(id: string, accept: boolean): BlockResult {
   return run(async () => {
     const [, b] = await Promise.all([requireAdmin(), getBlock(id)]);
-    if (b.suggestion) {
+    const s = readSuggestion(b.suggestion);
+    if (s) {
       await Promise.all(accept
         ? [
-            update("blocks", id, { [b.suggestion.field]: b.suggestion.proposed, suggestion: null, status: "aprovado" }),
+            update("blocks", id, { ...applySuggestion(s), suggestion: null, status: "aprovado" }),
             log(id, "Straut", "Aceitou a sugestão da cliente", snap(b)),
           ]
         : [

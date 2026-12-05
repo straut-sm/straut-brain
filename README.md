@@ -75,6 +75,11 @@ A página lista os roteiros da cliente ainda não gravados em outro dia de produ
 (`production_items.state`: `pendente`, `gravado`, `oculto`) são só visuais: não mudam a data nem o status do bloco.
 Apagar o evento manda para a Lixeira. Código em `src/components/ProductionView.tsx`.
 
+**Roteiro e direcionamento:** no roteiro, o campo `script` fica só com a fala da cliente; as orientações de
+gravação ficam em `blocks.direction` (Direcionamento), que a cliente vê mas não sugere, e que aparece também no
+link de gravação. A sugestão da cliente (`blocks.suggestion`, `src/lib/suggestion.ts`) pode trazer roteiro e
+legenda juntos: `{ at, parts: [{ field, original, proposed }] }`.
+
 **Link de gravação** (`/g/[código]`, sem login): a Straut cria no próprio dia de produção (botão "Link de gravação" no
 cabeçalho → "Criar link"), e o
 código aleatório fica em `events.share_token`; "Desativar" apaga o código e o link para de funcionar. Quem tem o
@@ -90,6 +95,8 @@ compartilhamentos etc.) e `ig_followers` (seguidores por dia), e marca `clients.
 sem essa data aparece desfocada, com "Aguardando sincronização". O cálculo é feito no navegador
 (`src/lib/metrics.ts`):
 
+- Cinco números: alcance médio, visualizações (soma do mês; o mLabs só traz dos reels), seguidores, salvamentos e
+  compartilhamentos.
 - Mês atual (dia 1 até hoje) contra os mesmos dias do mês anterior. Menos de 5% de diferença = estável.
 - Estrela no calendário: alcance acima da média da cliente nos últimos 90 dias (mínimo de 3 posts).
 - Top 3 do mês: maior soma de alcance + salvamentos + compartilhamentos. O motivo (`ig_posts.reason`) é

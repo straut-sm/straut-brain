@@ -87,6 +87,8 @@ export interface Summary {
   followers: number | null; followersGain: number | null; followersGainPrev: number | null;
   /** Sem registro antes do dia 1: o ganho conta a partir deste dia. */
   followersSince: string | null;
+  /** Visualizações somadas no mês (o mLabs só traz dos reels). */
+  views: number; viewsDelta: number | null;
   saves: number; savesDelta: number | null;
   shares: number; sharesDelta: number | null;
   /** Média de alcance dos últimos 90 dias (régua da estrela). */
@@ -95,7 +97,7 @@ export interface Summary {
   /** Posts do mês atual com estrela. */
   starredThisMonth: number;
   top: IgPost[];
-  series: { reach: number[]; followers: number[]; saves: number[]; shares: number[] };
+  series: { reach: number[]; views: number[]; followers: number[]; saves: number[]; shares: number[] };
 }
 
 function followersAt(points: FollowerPoint[], date: string) {
@@ -117,6 +119,7 @@ export function summarize(m: ClientMetrics, today: string): Summary {
 
   const avgReach = avg(cur.map((p) => p.reach));
   const prevAvg = avg(prev.map((p) => p.reach));
+  const views = sum(cur.map((p) => p.views));
   const saves = sum(cur.map((p) => p.saves));
   const shares = sum(cur.map((p) => p.shares));
 
@@ -142,12 +145,14 @@ export function summarize(m: ClientMetrics, today: string): Summary {
     followersGain: followers !== null && base !== null ? followers - base : null,
     followersSince: before === null && firstIn && firstIn.date > from ? firstIn.date : null,
     followersGainPrev: prevAtTo !== null && prevBase !== null ? prevAtTo - prevBase : null,
+    views, viewsDelta: prev.length ? pct(views, sum(prev.map((p) => p.views))) : null,
     saves, savesDelta: prev.length ? pct(saves, sum(prev.map((p) => p.saves))) : null,
     shares, sharesDelta: prev.length ? pct(shares, sum(prev.map((p) => p.shares))) : null,
     baseline, starred, starredThisMonth: cur.filter((p) => starred.has(p.id)).length,
     top: [...cur].sort((a, b) => score(b) - score(a)).slice(0, 3),
     series: {
       reach: last30.map((p) => p.reach),
+      views: last30.filter((p) => p.views > 0).map((p) => p.views),
       followers: pts.filter((p) => p.date > addDays(today, -30) && p.date <= today).map((p) => p.followers),
       saves: last30.map((p) => p.saves),
       shares: last30.map((p) => p.shares),

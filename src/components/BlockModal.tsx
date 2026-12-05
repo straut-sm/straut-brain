@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, History, MessageCircle, Pencil,
+  ArrowRight, Check, ChevronDown, Clapperboard, ChevronLeft, ChevronRight, Copy, ExternalLink, History, MessageCircle, Pencil,
   RotateCcw, Send, Trash2, Undo2, X,
 } from "lucide-react";
 import Link from "next/link";
@@ -18,7 +18,7 @@ import { Instagram } from "lucide-react";
 
 export type ModalMode = "straut" | "cliente" | "visualizacao";
 
-type Draft = { title: string; caption: string; script: string; date: string };
+type Draft = { title: string; caption: string; script: string; direction: string; date: string };
 
 export default function BlockModal({
   blockId, mode, onClose, showClient = false, fresh = false, onPrev, onNext, position,
@@ -37,13 +37,13 @@ export default function BlockModal({
   const client = block ? store.clientById(block.clientId) : undefined;
   const [editing, setEditing] = useState<null | "straut" | "suggest">(fresh && mode === "straut" ? "straut" : null);
   const [draft, setDraft] = useState<Draft>(() => ({
-    title: block?.title ?? "", caption: block?.caption ?? "", script: block?.script ?? "", date: block?.date ?? "",
+    title: block?.title ?? "", caption: block?.caption ?? "", script: block?.script ?? "", direction: block?.direction ?? "", date: block?.date ?? "",
   }));
   const createdDate = useRef(block?.date);
 
   const dirty = !!editing && !!block && (Object.keys(draft) as (keyof Draft)[]).some((k) => draft[k] !== block[k]);
   // Bloco novo que continua exatamente como foi criado
-  const untouched = fresh && !!block && block.title === "Novo conteúdo" && !block.caption && !block.script
+  const untouched = fresh && !!block && block.title === "Novo conteúdo" && !block.caption && !block.script && !block.direction
     && block.media.length === 0 && block.format === "roteiro" && block.status === "em_producao"
     && block.comments.length === 0 && block.date === createdDate.current;
 
@@ -107,14 +107,16 @@ export default function BlockModal({
 
   if (!block) return null;
   const primary: "caption" | "script" = block.format === "roteiro" ? "script" : "caption";
+  // Na sugestão, a cliente mexe no texto principal e também na legenda (quando o roteiro já tem uma)
+  const suggestable: ("caption" | "script")[] = block.format === "roteiro" ? ["script", ...(block.caption ? ["caption" as const] : [])] : ["caption"];
 
   const startEdit = (kind: "straut" | "suggest") => {
-    setDraft({ title: block.title, caption: block.caption, script: block.script, date: block.date });
+    setDraft({ title: block.title, caption: block.caption, script: block.script, direction: block.direction, date: block.date });
     setEditing(kind);
   };
   const save = () => {
     if (editing === "straut") store.updateBlock(block.id, draft);
-    if (editing === "suggest") store.suggest(block.id, primary, draft[primary]);
+    if (editing === "suggest") store.suggest(block.id, Object.fromEntries(suggestable.map((f) => [f, draft[f]])));
     setEditing(null);
   };
 
@@ -124,8 +126,9 @@ export default function BlockModal({
       block={block}
       name={name}
       mode={mode}
-      editable={editing === "straut" || (editing === "suggest" && name === primary)}
-      suggesting={editing === "suggest" && name === primary}
+      editable={editing === "straut" || (editing === "suggest" && suggestable.includes(name))}
+      suggesting={editing === "suggest" && suggestable.includes(name)}
+      autoFocus={editing === "suggest" && name === primary}
       value={editing ? draft[name] : block[name]}
       onChange={(v) => setDraft((d) => ({ ...d, [name]: v }))}
       onResolve={(accept) => store.resolveSuggestion(block.id, accept)}
@@ -172,6 +175,14 @@ export default function BlockModal({
       </div>
 
       {!editing && <Actions block={block} mode={mode} onSuggest={() => startEdit("suggest")} />}
+
+      {block.format === "roteiro" && (block.direction || editing === "straut") && (
+        <Direction
+          value={editing === "straut" ? draft.direction : block.direction}
+          editable={editing === "straut"}
+          onChange={(v) => setDraft((d) => ({ ...d, direction: v }))}
+        />
+      )}
 
       {block.format === "roteiro" ? (block.caption || editing === "straut") && field("caption", "Legenda") : field("caption", "Legenda")}
 
@@ -292,7 +303,9 @@ export default function BlockModal({
           <div className="flex flex-col gap-2 border-t border-mist bg-cream px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 md:px-6">
             <p className="text-xs text-graphite">
               {editing === "suggest"
-                ? "Edite o texto diretamente. A Straut revisa sua sugestão antes de aplicar."
+                ? suggestable.length > 1
+                  ? "Edite o roteiro e a legenda diretamente. A Straut revisa sua sugestão antes de aplicar."
+                  : "Edite o texto diretamente. A Straut revisa sua sugestão antes de aplicar."
                 : "As alterações ficam salvas no histórico do bloco."}
             </p>
             <div className="flex gap-2 [&>*]:flex-1 sm:[&>*]:flex-none">
@@ -342,6 +355,7 @@ function PostLink({ block, canEdit }: { block: Block; canEdit: boolean }) {
       {post && (
         <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
           <span><b className="font-semibold">{fmtInt(post.reach)}</b> <span className="text-xs text-muted">alcance</span></span>
+          {post.views > 0 && <span><b className="font-semibold">{fmtInt(post.views)}</b> <span className="text-xs text-muted">visualizações</span></span>}
           <span><b className="font-semibold">{fmtInt(post.saves)}</b> <span className="text-xs text-muted">salvamentos</span></span>
           <span><b className="font-semibold">{fmtInt(post.shares)}</b> <span className="text-xs text-muted">compartilhamentos</span></span>
           <span><b className="font-semibold">{fmtInt(post.likes)}</b> <span className="text-xs text-muted">curtidas</span></span>
@@ -585,15 +599,41 @@ function Note({ children, tone = "neutral" }: { children: React.ReactNode; tone?
   return <p className={`rounded-xl px-3.5 py-2.5 text-sm ${s}`}>{children}</p>;
 }
 
+/** Direcionamento do roteiro: como gravar. Separado do roteiro, que fica só com a fala da cliente. */
+function Direction({ value, editable, onChange }: { value: string; editable: boolean; onChange: (v: string) => void }) {
+  return (
+    <div className="rounded-xl border border-mist bg-paper p-3.5">
+      <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted">
+        <Clapperboard size={12} /> Direcionamento
+      </p>
+      {editable ? (
+        <>
+          <textarea
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            rows={4}
+            placeholder="Como gravar: enquadramento, cenário, roupa, tom, o que mostrar…"
+            className="w-full resize-y [field-sizing:content] min-h-[88px] rounded-lg border border-sand bg-paper p-2.5 text-sm leading-relaxed outline-none focus:ring-2 focus:ring-mist"
+          />
+          <p className="mt-1 text-[11px] text-muted">A cliente vê, mas não sugere mudanças aqui. O roteiro fica só com a fala.</p>
+        </>
+      ) : (
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-graphite">{value}</p>
+      )}
+    </div>
+  );
+}
+
 function TextSection({
-  label, block, name, mode, editable, suggesting, value, onChange, onResolve,
+  label, block, name, mode, editable, suggesting, autoFocus = false, value, onChange, onResolve,
 }: {
   label: string; block: Block; name: "caption" | "script"; mode: ModalMode;
-  editable: boolean; suggesting: boolean; value: string;
+  editable: boolean; suggesting: boolean; autoFocus?: boolean; value: string;
   onChange: (v: string) => void; onResolve: (accept: boolean) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const sug = block.suggestion?.field === name ? block.suggestion : undefined;
+  const sug = block.suggestion?.parts.find((p) => p.field === name);
+  const both = (block.suggestion?.parts.length ?? 0) > 1;
   const parts = useMemo(() => (sug ? wordDiff(sug.original, sug.proposed) : []), [sug]);
 
   const copy = async () => {
@@ -622,13 +662,13 @@ function TextSection({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           rows={name === "script" ? 16 : 8}
-          autoFocus={suggesting}
+          autoFocus={autoFocus}
           className={`w-full resize-y rounded-xl border bg-paper p-3.5 text-sm leading-relaxed outline-none focus:ring-2 ${suggesting ? "border-[#e2c9a0] focus:ring-[#ecdcbf]" : "border-sand focus:ring-mist"}`}
         />
       ) : sug ? (
         <div className="rounded-xl border border-[#ecd3c8] bg-[#fdf8f6] p-3.5">
           <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#b9583a]">
-            <Pencil size={12} /> Sugestão da cliente · {formatDateTime(sug.at)}
+            <Pencil size={12} /> Sugestão da cliente · {formatDateTime(block.suggestion!.at)}
           </p>
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
             {parts.map((p, i) =>
@@ -641,6 +681,7 @@ function TextSection({
             <div className="mt-3 flex flex-wrap gap-2 border-t border-[#ecd3c8] pt-3">
               <Button variant="primary" onClick={() => onResolve(true)}><Check size={14} /> Aceitar sugestão</Button>
               <Button variant="danger" onClick={() => onResolve(false)}><X size={14} /> Recusar</Button>
+              {both && <p className="w-full text-[11px] text-muted">Vale para a sugestão inteira (roteiro e legenda).</p>}
             </div>
           )}
           {mode !== "straut" && <p className="mt-3 text-xs text-muted">Aguardando revisão da Straut.</p>}
@@ -743,6 +784,7 @@ function HistoryFooter({ history, onDelete, onRestore, onUndo }: {
                 <div className="mt-1.5 rounded-lg border border-mist bg-paper p-3 text-xs leading-relaxed text-graphite">
                   <p className="mb-1"><span className="font-semibold">Formato:</span> {FORMATS[h.before.format].label} · <span className="font-semibold">Título:</span> {h.before.title}</p>
                   {h.before.script && <p className="line-clamp-4 whitespace-pre-wrap"><span className="font-semibold">Roteiro:</span> {h.before.script}</p>}
+                  {h.before.direction && <p className="mt-1 line-clamp-3 whitespace-pre-wrap"><span className="font-semibold">Direcionamento:</span> {h.before.direction}</p>}
                   {h.before.caption && <p className="mt-1 line-clamp-3 whitespace-pre-wrap"><span className="font-semibold">Legenda:</span> {h.before.caption}</p>}
                   {onRestore && (
                     <button
