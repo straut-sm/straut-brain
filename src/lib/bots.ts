@@ -19,7 +19,8 @@ import type { Block, Format, MediaKind, PostFormat, ProductionState, Status, Tre
  *   continuam só com a Straut, pelo painel.
  * - Toda escrita entra no histórico como "Straut", com o nome do bot numa coluna própria
  *   (a cliente vê só "Straut"). Comentários dos bots são internos.
- * - Nunca devolve senha, dia de pagamento, observações internas, arquivos da cliente nem chaves.
+ * - Documentos da cliente: os bots listam, baixam e enviam PDFs; apagar documentos só pelo painel.
+ * - Nunca devolve senha, dia de pagamento, observações internas nem chaves.
  */
 
 export const PANEL_URL = (process.env.PANEL_URL ?? "https://painel.strautmarketing.com").replace(/\/$/, "");
@@ -1051,4 +1052,97 @@ export async function newsApi(bot: string, p: URLSearchParams) {
   const boundary = full.length ? full.map((r) => (r.data as Row[])[NEWS_LIMIT - 1].at).sort()[0] : null;
   const shown = boundary ? items.filter((x) => x.em <= boundary) : items;
   return { desde: from, ate: boundary ?? ate, total: shown.length, limite_atingido: !!boundary, novidades: shown };
+}
+
+// ---------------------------------------------------------------------------
+// Documentos da cliente (área "Arquivos"): os bots listam, leem e enviam PDFs.
+// Apagar continua só pelo painel.
+// ---------------------------------------------------------------------------
+
+const DOC_KINDS = ["contrato", "apresentacao", "documento", "video", "foto"] as const;
+const BOT_DOC_KINDS = ["documento", "apresentacao", "contrato"] as const;
+const DOC_LINK_SECONDS = 600;
+
+const pdfName = (n: string) => {
+  const base = n.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\.pdf$/i, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+  return `${base || "documento"}.pdf`;
+};
+
+type DocRow = { id: string; name: string; kind: string; size_bytes: number; created_at: string; path: string };
+const serializeDoc = (f: DocRow) => ({ id: f.id, nome: f.name, tipo: f.kind, tamanho_bytes: Number(f.size_bytes), criado_em: f.created_at });
+
+export async function clientDocs(slug: string, p: URLSearchParams) {
+  const c = await clientBySlug(slug);
+  const tipo = p.get("tipo");
+  if (tipo && !DOC_KINDS.includes(tipo as (typeof DOC_KINDS)[number])) {
+    throw new ApiError(400, `"tipo" deve ser: ${DOC_KINDS.join(", ")}.`);
+  }
+  let q = db().from("client_files").select("id, name, kind, size_bytes, created_at, path")
+    .eq("client_id", c.id).is("deleted_at", null).order("created_at", { ascending: false });
+  if (tipo) q = q.eq("kind", tipo);
+  const { data, error } = await q;
+  if (error) throw error;
+  return { cliente: c.slug, documentos: ((data ?? []) as DocRow[]).map(serializeDoc) };
+}
+
+export async function getDocApi(id: string) {
+  if (!UUID.test(id)) throw new ApiError(404, "Documento não encontrado.");
+  const { data: f } = await db().from("client_files").select("id, name, kind, size_bytes, created_at, path, clients(slug, active)")
+    .eq("id", id).is("deleted_at", null).maybeSingle();
+  const cl = f?.clients as unknown as { slug: string; active: boolean } | null;
+  if (!f || !cl?.active) throw new ApiError(404, "Documento não encontrado.");
+  const { data, error } = await db().storage.from("arquivos").createSignedUrl(f.path, DOC_LINK_SECONDS, { download: f.name });
+  if (error) throw error;
+  return {
+    ...serializeDoc(f as DocRow), cliente: cl.slug,
+    download_url: data.signedUrl, link_valido_por_segundos: DOC_LINK_SECONDS,
+  };
+}
+
+export async function docUploadUrl(slug: string, body: Record<string, unknown>) {
+  const c = await clientBySlug(slug);
+  const nome = text(body.nome, "nome", 200)?.trim();
+  if (!nome) throw new ApiError(400, 'Envie "nome" (nome do arquivo, ex.: "Planejamento dezembro.pdf").');
+  if (/\.[a-z0-9]{1,5}$/i.test(nome) && !/\.pdf$/i.test(nome)) throw new ApiError(400, "Só PDF é aceito.");
+  const path = `${c.id}/${randomUUID()}-${pdfName(nome)}`;
+  const { data, error } = await db().storage.from("arquivos").createSignedUploadUrl(path);
+  if (error) throw error;
+  return {
+    caminho: path, upload_url: data.signedUrl,
+    como_enviar: "Faça PUT do PDF em upload_url com o cabeçalho Content-Type: application/pdf. Depois chame POST /api/bots/clientes/:slug/documentos com o caminho e o nome.",
+  };
+}
+
+export async function registerDocApi(slug: string, bot: string, body: Record<string, unknown>) {
+  const c = await clientBySlug(slug);
+  const path = String(body.caminho ?? "");
+  const prefix = `${c.id}/`;
+  const file = path.slice(prefix.length);
+  if (!path.startsWith(prefix) || !/^[0-9a-f-]{36}-[a-zA-Z0-9._-]+\.pdf$/.test(file)) {
+    throw new ApiError(400, "Caminho inválido: use o caminho devolvido por documentos/upload-url desta cliente.");
+  }
+  const tipo = String(body.tipo ?? "documento");
+  if (!BOT_DOC_KINDS.includes(tipo as (typeof BOT_DOC_KINDS)[number])) throw new ApiError(400, `"tipo" deve ser: ${BOT_DOC_KINDS.join(", ")}.`);
+  const nome = (text(body.nome, "nome", 200)?.trim() || file.slice(37)).replace(/(\.pdf)?$/i, ".pdf");
+
+  const { data: dup } = await db().from("client_files").select("id").eq("path", path).maybeSingle();
+  if (dup) throw new ApiError(409, "Este arquivo já foi registrado.");
+
+  // Confere que o PDF foi mesmo enviado
+  const { data: listed, error } = await db().storage.from("arquivos").list(c.id, { limit: 10, search: file.slice(0, 36) });
+  if (error) throw error;
+  const obj = (listed ?? []).find((o) => o.name === file);
+  if (!obj) throw new ApiError(409, "Arquivo ainda não enviado. Faça o PUT em upload_url antes.");
+  const meta = (obj.metadata ?? {}) as { size?: number; mimetype?: string };
+  if (meta.mimetype && meta.mimetype !== "application/pdf") {
+    throw new ApiError(400, `O arquivo enviado não é PDF (Content-Type: ${meta.mimetype}). Envie de novo com Content-Type: application/pdf.`);
+  }
+
+  const { data: row, error: e2 } = await db().from("client_files")
+    .insert({ client_id: c.id, name: nome, kind: tipo, size_bytes: meta.size ?? 0, path })
+    .select("id, name, kind, size_bytes, created_at, path").single();
+  if (e2) throw e2;
+  console.info(`[api/bots] ${bot} enviou o documento ${row.id} para ${c.slug}`);
+  return { ...serializeDoc(row as DocRow), cliente: c.slug };
 }

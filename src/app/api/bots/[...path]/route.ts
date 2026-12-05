@@ -5,7 +5,7 @@ import {
   pendencies, publishApi, reorderApi, searchBlocks, sendForApprovalApi, updateBlockApi, uploadUrls,
   clientMetrics, clientProductionDays, createProductionDayApi, getProductionDay, updateProductionDayApi, deleteProductionDayApi,
   setProductionOrderApi, setProductionStateApi, setProductionListApi, clientTrends, createTrendApi, getTrendApi, updateTrendApi, deleteTrendApi,
-  trendToScriptApi, saveMetricsApi, newsApi,
+  trendToScriptApi, saveMetricsApi, newsApi, clientDocs, getDocApi, docUploadUrl, registerDocApi,
 } from "@/lib/bots";
 
 /*
@@ -41,6 +41,12 @@ const routes: { method: string; pattern: string[]; run: Handler; status?: number
   // Apagar = lixeira (30 dias, restaurável pelo painel)
   { method: "DELETE", pattern: ["blocos", ":id"], run: ({ seg, bot }) => deleteBlockApi(seg[1], bot) },
   { method: "DELETE", pattern: ["blocos", ":id", "midias", ":midia"], run: ({ seg, bot }) => deleteMediaApi(seg[1], seg[3], bot) },
+
+  // Documentos da cliente (PDF). Apagar só pelo painel.
+  { method: "GET", pattern: ["clientes", ":slug", "documentos"], run: ({ seg, q }) => clientDocs(seg[1], q) },
+  { method: "POST", pattern: ["clientes", ":slug", "documentos", "upload-url"], run: async ({ seg, body }) => docUploadUrl(seg[1], await body()) },
+  { method: "POST", pattern: ["clientes", ":slug", "documentos"], status: 201, run: async ({ seg, bot, body }) => registerDocApi(seg[1], bot, await body()) },
+  { method: "GET", pattern: ["documentos", ":id"], run: ({ seg }) => getDocApi(seg[1]) },
 
   // Métricas do Instagram (só leitura)
   { method: "GET", pattern: ["clientes", ":slug", "metricas"], run: ({ seg, q }) => clientMetrics(seg[1], q) },

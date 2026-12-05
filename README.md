@@ -66,7 +66,10 @@ time: `straut-team/integracoes/api-dos-bots.md`.
 - O histórico guarda o nome do bot em `block_history.bot`. A Straut vê "Straut · bot design"; a
   cliente vê só "Straut".
 - Comentários dos bots são internos (`block_comments.internal`): só a Straut vê.
-- Nunca devolve senha, dia de pagamento, observações, arquivos da cliente nem chaves.
+- **Documentos da cliente** (área Arquivos, `client_files`): os bots listam (`GET /clientes/:slug/documentos`), baixam
+  (`GET /documentos/:id`, link de 10 min) e enviam só PDF (`.../documentos/upload-url` + `POST .../documentos`).
+  Apagar documentos continua só pelo painel.
+- Nunca devolve senha, dia de pagamento, observações nem chaves.
 
 ## Dia de produção
 
