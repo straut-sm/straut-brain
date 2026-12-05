@@ -177,6 +177,10 @@ export default function MetricsSection({ metrics, blocks, canEdit, onOpen }: {
         <Stat i={3} label="Salvamentos" value={fmtInt(s.saves)} sub="no mês" delta={s.savesDelta} series={s.series.saves} />
         <Stat i={4} label="Compartilhamentos" short="Compart." value={fmtInt(s.shares)} sub="no mês" delta={s.sharesDelta} series={s.series.shares} />
       </div>
+      <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-muted">
+        <Clock size={11} className="mt-px shrink-0" />
+        Os números do Instagram são atualizados a cada 48 horas. Posts recentes podem aparecer com resultados parciais.
+      </p>
 
       {s.top.length > 0 && (
         <div className="mt-5">
